@@ -43,6 +43,8 @@ export interface FieldMapping {
   datetime?: DateTimeStyle
   decimal_comma?: boolean
   required?: boolean
+  /** Leave the key out of rows where the cell is empty. */
+  omit_empty?: boolean
   description?: string
   filterable?: boolean
   sortable?: boolean
@@ -227,6 +229,9 @@ export interface ImportResponse {
   mode: ImportMode
   rows_imported: number
   rows_retained: number
+  /** Whether the worksheet had more rows than `row_limit`, so only the first were imported. */
+  truncated?: boolean
+  row_limit?: number
   num_rows: number
   num_invalid: number
   invalid_rows: unknown[]

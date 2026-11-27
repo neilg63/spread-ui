@@ -74,7 +74,7 @@ async function copy() {
       {{ sheet.rowCount === 1 ? 'row' : 'rows' }}. They will be served from:
     </p>
     <p v-else class="endpoint-blurb">
-      <strong>{{ published.num_rows.toLocaleString() }}</strong> {{ published.num_rows === 1 ? 'row' : 'rows' }} imported in {{ published.duration_ms }} ms<template v-if="published.rows_retained">, {{ published.rows_retained.toLocaleString() }} kept from before</template><template v-if="published.num_invalid">,
+      <strong>{{ published.num_rows.toLocaleString() }}</strong> {{ published.num_rows === 1 ? 'row' : 'rows' }} imported in {{ published.duration_ms }} ms<template v-if="published.truncated"> (the first {{ published.row_limit?.toLocaleString() }} of {{ sheet.rowCount.toLocaleString() }}: the most {{ maxRows !== null && published.row_limit === maxRows ? 'your plan allows' : 'this import was set to take' }})</template><template v-if="published.rows_retained">, {{ published.rows_retained.toLocaleString() }} kept from before</template><template v-if="published.num_invalid">,
         <strong class="endpoint-invalid">{{ published.num_invalid.toLocaleString() }} flagged invalid</strong> (add <code>?include_invalid=true</code> to see them)</template>.
       <template v-if="changed"> The mapping has changed since: publish again to update the endpoint.</template>
     </p>

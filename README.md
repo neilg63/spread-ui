@@ -35,6 +35,8 @@ The dev server listens on <http://localhost:5175>. The app talks to the API at `
 
 Where the API offers sign-in (demo mode with a GitHub or Google client set up), a guest sees a **Sign in** link in the navbar and in the notice above a worksheet; it returns to the page they were on. Signed in, the navbar shows their name and **Sign out**. The session cookie only reaches the API when the site and the API share an origin, as in `https://example.org` and `https://example.org/api/`.
 
+A column's settings have **Leave out of rows where it is empty** (`omit_empty` in the mapping): the key is dropped from a row whose cell is blank or cannot be read as the column's type, and for text also where it is an empty string.
+
 The privacy policy at `/privacy` (`src/views/PrivacyView.vue`, loaded only when visited and linked from the footer) names who runs the site and a contact address from `VITE_SITE_OPERATOR` and `VITE_CONTACT_EMAIL`. Its retention periods repeat the API's guest and registered plan limits, so change the page when those change.
 
 ```bash

@@ -275,6 +275,8 @@ export interface ColumnDraft {
   /** Whether numbers use a decimal comma; empty follows the sheet. */
   decimalComma: '' | 'yes' | 'no'
   required: boolean
+  /** Leave the key out of rows where the cell is empty. */
+  omitEmpty: boolean
   filterable: boolean
   sortable: boolean
   searchable: boolean
@@ -299,6 +301,7 @@ export function newColumn(source: string): ColumnDraft {
     datetime: '',
     decimalComma: '',
     required: false,
+    omitEmpty: false,
     filterable: true,
     sortable: true,
     searchable: false,
@@ -412,6 +415,7 @@ export function columnToField(column: ColumnDraft, groups: GroupDraft[]): FieldM
   if (column.datetime && column.cast.kind === 'auto') field.datetime = column.datetime
   if (column.decimalComma && usesDecimalComma(column.cast)) field.decimal_comma = column.decimalComma === 'yes'
   if (column.required) field.required = true
+  if (column.omitEmpty) field.omit_empty = true
   if (!column.filterable) field.filterable = false
   if (!column.sortable) field.sortable = false
   if (column.searchable) field.searchable = true
@@ -748,6 +752,7 @@ export function draftFromMapping(doc: MappingDoc, columns: ColumnInfo[]): SheetD
     column.datetime = field.datetime ?? ''
     column.decimalComma = field.decimal_comma === undefined ? '' : field.decimal_comma ? 'yes' : 'no'
     column.required = !!field.required
+    column.omitEmpty = !!field.omit_empty
     column.filterable = field.filterable ?? true
     column.sortable = field.sortable ?? true
     column.searchable = !!field.searchable

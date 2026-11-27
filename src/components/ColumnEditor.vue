@@ -90,6 +90,17 @@ const groupChoice = computed({
 
 // ---- Splitting cells into a list ----
 
+/** What "empty" covers for this column's type, for the switch that leaves empty values out. */
+const emptyMeans = computed(() => {
+  const kind = column.value?.cast.kind
+  const without = column.value?.omitEmpty ? 'Such rows have no key for this column.' : 'Otherwise such rows have the key, with null or empty text.'
+  if (kind === 'integer' || kind === 'number') return `Empty: a blank cell, or one that is not a number. ${without}`
+  if (kind === 'boolean') return `Empty: a blank cell, or one that reads as neither yes nor no. ${without}`
+  if (kind === 'datetime') return `Empty: a blank cell, or one that is not a date or time. ${without}`
+  if (kind === 'list') return `Empty: a blank cell, or a list with nothing in it. ${without}`
+  return `Empty: a blank cell or empty text. ${without}`
+})
+
 const split = computed({
   get: () => column.value?.cast.kind === 'list',
   set: (on: boolean) => column.value && setSplit(column.value.cast, on, info.value?.samples),
@@ -267,6 +278,11 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
             <option value="no">No: 1,234.5</option>
           </b-select>
         </b-field>
+
+        <div class="column-editor-omit">
+          <b-switch v-model="column.omitEmpty" size="is-small" :disabled="!!column.defaultValue.trim()">Leave out of rows where it is empty</b-switch>
+          <p class="column-editor-split-hint">{{ column.defaultValue.trim() ? 'Never empty: the default below fills in.' : emptyMeans }}</p>
+        </div>
 
         <b-field label="Default" message="Used where a cell is empty.">
           <b-input v-model="column.defaultValue" size="is-small" placeholder="none" />

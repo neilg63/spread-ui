@@ -893,6 +893,10 @@
   margin-bottom: 0.75rem;
 }
 
+.column-editor-omit {
+  margin-bottom: 0.75rem;
+}
+
 .column-editor-split.is-on {
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--sui-border);
