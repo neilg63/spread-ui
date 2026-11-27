@@ -12,6 +12,8 @@
  *                  (the page's h1, after a divider), .app-navbar-links, .app-navbar-link,
  *                  .app-theme-switch, .app-theme-switch-button (.is-dark shows a sun, .is-light a moon),
  *                  .app-main (the page area; its side padding widens above 1600px)
+ *                  .app-footer, .app-footer-link (below the page)
+ *   Privacy        .privacy-policy, .privacy-updated
  *   Every view     .view-page, .view-<route>, .view-title, .view-subtitle, .view-form
  *   Upload         .upload-panel, .upload-dropzone (.is-hovered while a file is dragged over it,
  *                  .is-busy while one is sent, .is-compact when it replaces a file), -input, -icon,
@@ -1416,4 +1418,38 @@
 
 .settings-feature.tag {
   margin: 0 0.25rem 0.25rem 0;
+}
+
+/* ---- Footer ---- */
+
+.app-footer {
+  padding: 0.5rem 1rem 1.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.app-footer-link {
+  color: var(--sui-text-muted);
+}
+
+.app-footer-link:hover,
+.app-footer-link.router-link-exact-active {
+  color: var(--sui-accent);
+}
+
+/* ---- Privacy ---- */
+
+.view-privacy .privacy-policy {
+  max-width: 46rem;
+  line-height: 1.6;
+}
+
+.privacy-policy h2 {
+  margin-top: 1.6rem;
+  font-size: 1.15rem;
+}
+
+.privacy-updated {
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
 }

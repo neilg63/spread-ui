@@ -33,6 +33,8 @@ npm run dev
 
 The dev server listens on <http://localhost:5175>. The app talks to the API at `VITE_API_BASE`, set in a `.env` file (see `.env.example`) and read when the app is built or the dev server starts; it may include a path, as in `https://example.org/api/`. Without it the address is `http://localhost:3765`. A visitor can point their own browser elsewhere under **Settings**; only such an override is remembered, so a rebuilt site with a new address takes effect for everyone else. Without `CORS_ORIGINS` set, the API accepts requests from any origin, so no proxy is needed.
 
+The privacy policy at `/privacy` (`src/views/PrivacyView.vue`, loaded only when visited and linked from the footer) names who runs the site and a contact address from `VITE_SITE_OPERATOR` and `VITE_CONTACT_EMAIL`. Its retention periods repeat the API's guest and registered plan limits, so change the page when those change.
+
 ```bash
 npm run build   # type-check (vue-tsc) + production build
 ```

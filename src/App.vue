@@ -31,4 +31,7 @@ onMounted(() => workspace.loadAccount())
   <main class="app-main container is-fluid py-4">
     <RouterView />
   </main>
+  <footer class="app-footer">
+    <RouterLink class="app-footer-link" to="/privacy">Privacy</RouterLink>
+  </footer>
 </template>
