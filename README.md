@@ -1,0 +1,57 @@
+# spread-ui
+
+A Vue 3 + [Buefy](https://buefy.org/) front end for [spreadsheet-api](../spreadsheet-api): upload a spreadsheet, shape its columns into the JSON you want, and publish the rows as a queryable endpoint. It exposes the mapping options of the core [spreadsheet-to-json](https://crates.io/crates/spreadsheet-to-json) library as form widgets.
+
+## What it does
+
+1. **Upload.** A drop zone takes one file (`xlsx`, `xlsm`, `xls`, `xlsb`, `ods`, `csv`, `tsv`, `ssv`). Before anything is sent the file is checked: its extension, its size, and whether its first bytes fit the format (a workbook must be a zip or OLE container, delimited text must be UTF-8 text). See `src/lib/uploadRules.ts`.
+2. **Preview.** Each non-empty worksheet gets a tab and a table of its first rows, as read. A menu above the table sets how many: 10, 30, 50, 100, 250, 500 or 1000 (the API's `?rows=`; its own list from `GET /mapping/options` is used when it gives one). The JSON preview follows the same number.
+3. **Map columns.** Clicking a column heading opens its settings: leave it out, rename it or give it a path (`size.width`, `tags[]`), and cast it (text, whole or decimal numbers with 1 to 8 places and an optional decimal comma, yes/no values in three modes, five date and time styles, lists with a separator and item type, or any format string of the library), plus a default, the required / filterable / sortable / searchable flags and a description.
+4. **Group columns.** Ticking two or more headings groups them into a nested object, a list of values, or a list of objects (the library's `Object`, `PlainArray` and `Array` key segments). Pattern rules do the same for every column with part of its name in common, whether the start (`sales_[year]` → `sales[].{year}{amount}`), the end (`{fuel}_price` → `price.{fuel}`) or both (`{fuel}_price_note_{n}` → `price_{fuel}`). The API reports the patterns it finds in the column names, and each is one click to add; a rule typed by hand completes from them, offers the shapes that suit it, and shows the columns it matches and the JSON they become. A raw key segment tree can be typed for anything else. Leaving columns out takes one click: the eye on a heading, "Leave out" for the ticked columns, or "Leave these columns out" as where a pattern rule sends its columns (`*_note`).
+5. **Sheet options and filter.** Header row, header rows, data start, column naming, date style, decimal comma, row cap; drop nulls, drop unmapped columns, drop nested paths, primary key; and a filter on the rows to import, as conditions, text or a rule tree.
+6. **Live JSON.** The output of the first rows is fetched again (`PATCH /datasets/{id}/configure?dry_run=true`) about half a second after any setting changes, and shown in [vue3-json-viewer](https://github.com/qiuquanwu/vue3-json-viewer) beside the mapping document and the JSON Schema of a row. Problems the API reports are shown against the column that caused them.
+7. **Publish.** Saves the mapping, imports every row, and links to the endpoint (`GET /datasets/{id}`) with a few ready-made queries and the export downloads.
+
+The file and mapping being worked on are kept in `localStorage`, so a reload returns to them for as long as the API still holds the upload.
+
+## Stack
+
+- Vue 3 (`<script setup>`, TypeScript), Vite
+- Buefy 3 + Bulma 1 for widgets and styling, Material Design Icons
+- Pinia: a `preferences` store (API address, colour scheme, preview options) and a `workspace` store (the upload, each sheet's mapping draft, the live preview, publishing)
+- Vue Router: Convert and Settings
+- Axios for HTTP (`src/api/client.ts`)
+
+`src/lib/mapping.ts` is the centre: the mapping as the widgets edit it, and its translation to and from the API's mapping document, which lists only overrides. All app styling is in `src/styles/global.css`, keyed on semantic class names listed at its top; the components carry no `<style>` blocks.
+
+## Development
+
+```bash
+npm install
+npm run dev
+```
+
+The dev server listens on <http://localhost:5175>. The app talks to the API at `VITE_API_BASE`, set in a `.env` file (see `.env.example`) and read when the app is built or the dev server starts; it may include a path, as in `https://example.org/api/`. Without it the address is `http://localhost:3765`. A visitor can point their own browser elsewhere under **Settings**; only such an override is remembered, so a rebuilt site with a new address takes effect for everyone else. Without `CORS_ORIGINS` set, the API accepts requests from any origin, so no proxy is needed.
+
+```bash
+npm run build   # type-check (vue-tsc) + production build
+```
+
+## What the API must allow
+
+Everyone is anonymous for now, and what an anonymous caller may do is decided by the API, not here. The app reads the caller's plan from `GET /auth/me` and follows it:
+
+- **Upload size.** The app's own limit is 5 MB (`VITE_MAX_UPLOAD_MB`); the API's limit for the caller applies when it is lower. In the API's `demo` mode guests get `GUEST_MAX_UPLOAD_SIZE`, which defaults to 2 MB.
+- **Mapping.** Renaming, casting, grouping and filtering need the `custom_schema` feature on the caller's plan, and primary keys need `links`. The API's guest plan has neither: guests may only change how the sheet is read. Without `custom_schema` the app says so and disables those widgets.
+
+For local development, the API's service mode with a default identity gives every request the full plan:
+
+```bash
+AUTH_MODE=service DEFAULT_USER_REF=local MAX_UPLOAD_SIZE=5MB cargo run --release
+```
+
+## Not covered yet
+
+- Sign-in and upload history (`/auth/{provider}/login`, `GET /datasets`).
+- Custom date-parsing patterns (`dt:%d/%m/%Y`): spreadsheet-to-json 0.5 accepts the format but does not apply it, so there is no widget for it. It can still be typed as a custom format.
+- Source options at upload time (the `source` multipart field): they are set after the upload instead.

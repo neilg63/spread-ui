@@ -1,0 +1,309 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import CastFields from './CastFields.vue'
+import { addGroup, columnPlacement, GROUP_KINDS, guessSeparator, LIST_ITEM_FORMATS, LIST_SEPARATORS, nameField, newColumn, pathProblem, rulePlacements, setGroup, setSplit, usesDecimalComma, type GroupKind } from '../lib/mapping'
+import { DATE_MODES } from '../lib/mapping'
+import { useWorkspaceStore } from '../stores/workspace'
+
+/**
+ * Every setting of the column whose heading was clicked: whether it is output at all, the
+ * name or path it is output under, the group it belongs to, how its cells are read, its
+ * default, and what the published endpoint may do with it.
+ */
+const emit = defineEmits<{ groups: [] }>()
+const store = useWorkspaceStore()
+const sheet = computed(() => store.sheet!)
+const draft = computed(() => sheet.value.draft)
+
+const info = computed(() => sheet.value.columns.find((c) => c.key === store.selectedColumn))
+const column = computed(() => draft.value.columns.find((c) => c.source === store.selectedColumn))
+const group = computed(() => draft.value.groups.find((g) => g.id === column.value?.groupId))
+const position = computed(() => sheet.value.columns.findIndex((c) => c.key === store.selectedColumn))
+/** The pattern rule that has this column, while it has no settings of its own. */
+const rule = computed(() => rulePlacements(draft.value).get(store.selectedColumn))
+const problems = computed(() => sheet.value.problems.filter((p) => p.column === store.selectedColumn))
+
+/** The setting the title's box edits: the same one a double-click on the heading does. */
+const titleField = computed(() => (column.value ? nameField(column.value, draft.value.groups) : null))
+/** The name as stored: empty while the column keeps its own. */
+const storedName = computed(() => (column.value && titleField.value ? column.value[titleField.value].trim() : ''))
+/**
+ * What the title's box holds: the output name, starting from the column's own. It is kept
+ * apart from the stored name so that the box can be emptied while typing; the column's own
+ * name, or nothing, is stored as no override at all.
+ */
+const nameText = ref('')
+function showName() {
+  nameText.value = storedName.value || (column.value?.source ?? '')
+}
+watch(() => store.selectedColumn, showName, { immediate: true })
+// A rename made elsewhere (a double-click on the heading, the field below) is shown here too.
+watch(storedName, (stored) => {
+  const typed = nameText.value.trim()
+  // Left alone when the box already says it: this is its own typing coming back.
+  if ((typed === column.value?.source ? '' : typed) !== stored) showName()
+})
+function typeName(value: string) {
+  nameText.value = value
+  if (column.value && titleField.value) column.value[titleField.value] = value.trim() === column.value.source ? '' : value.trim()
+}
+/** An emptied box goes back to showing the column's own name once it is left. */
+function leaveName() {
+  if (!nameText.value.trim()) nameText.value = column.value?.source ?? ''
+}
+const outputNameError = computed(() => (storedName.value ? pathProblem(storedName.value, titleField.value === 'path') : null))
+const renamed = computed(() => !!storedName.value)
+
+/**
+ * Whether the column holds dates or times as the spreadsheet stores them: detected as a
+ * date or date-time, or showing times of day, which come through as text like 10:17:00.
+ */
+const holdsDates = computed(() => {
+  if (!info.value) return false
+  if (info.value.type === 'date' || info.value.type === 'datetime' || info.value.type === 'time') return true
+  const samples = info.value.samples
+  return samples.length > 0 && samples.every((s) => typeof s === 'string' && /^\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s))
+})
+
+const pathError = computed(() => (column.value?.path.trim() ? pathProblem(column.value.path) : null))
+const keyError = computed(() => (column.value ? (columnPlacement(column.value, draft.value.groups).problem ?? null) : null))
+
+/** The group select's value while a pattern rule places the column. */
+const RULE = 'rule'
+/** What the rule nests the column in, as the group select names it: `food` for `food.group`, `sales` for `sales[de].value`. */
+const ruleGroup = computed(() => {
+  if (!rule.value || rule.value.exclude) return ''
+  const path = rule.value.path
+  const nested = path.includes('[') ? path.slice(0, path.indexOf('[')) : path.includes('.') ? path.slice(0, path.lastIndexOf('.')) : ''
+  return nested ? `${nested} (pattern rule ${rule.value.source})` : `Pattern rule ${rule.value.source}`
+})
+
+/** The group select's value: a group's id, nothing, or `new:<kind>` to make one for this column. */
+const groupChoice = computed({
+  get: () => column.value?.groupId || (ruleGroup.value ? RULE : ''),
+  set: (value: string) => {
+    if (!column.value || value === RULE) return
+    if (value.startsWith('new:')) addGroup(draft.value, value.slice(4) as GroupKind, [column.value.source])
+    else setGroup(draft.value, column.value.source, value)
+  },
+})
+
+// ---- Splitting cells into a list ----
+
+const split = computed({
+  get: () => column.value?.cast.kind === 'list',
+  set: (on: boolean) => column.value && setSplit(column.value.cast, on, info.value?.samples),
+})
+/** The separator select's value: one of the named ones, or `other` for text typed below it. */
+const OTHER = 'other'
+const typingSeparator = ref(false)
+const separatorChoice = computed({
+  get: () => (!typingSeparator.value && LIST_SEPARATORS.some((s) => s.value === column.value?.cast.listSeparator) ? column.value!.cast.listSeparator : OTHER),
+  set: (value: string) => {
+    typingSeparator.value = value === OTHER
+    if (column.value && value !== OTHER) column.value.cast.listSeparator = value
+  },
+})
+watch(() => store.selectedColumn, () => (typingSeparator.value = false))
+/** A sample cell that looks like a list, and what it would be split on: shown while splitting is off. */
+const looksSplit = computed(() => {
+  const samples = info.value?.samples ?? []
+  const separator = guessSeparator(samples)
+  const sample = separator ? samples.find((s) => typeof s === 'string' && s.includes(separator)) : undefined
+  return separator && sample ? { separator, sample: String(sample) } : null
+})
+/**
+ * A cell and the list the preview made of it, taken from the rows the API returned so
+ * that it shows what the endpoint will serve. Empty until the preview has caught up, and
+ * for a column that is nested somewhere.
+ */
+const splitExample = computed(() => {
+  const source = column.value?.source ?? ''
+  const key = column.value?.path.trim() || source
+  for (const [i, row] of sheet.value.sourceRows.entries()) {
+    const cell = row[source]
+    const list = sheet.value.rows[i]?.[key]
+    if (typeof cell === 'string' && cell.trim() && Array.isArray(list)) return `${JSON.stringify(cell)} → ${JSON.stringify(list)}`
+  }
+  return ''
+})
+
+function step(by: number) {
+  const next = sheet.value.columns[position.value + by]
+  if (next) store.selectedColumn = next.key
+}
+
+function resetColumn() {
+  if (column.value) Object.assign(column.value, newColumn(column.value.source))
+}
+
+const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_field":"year","next":"amount"}'
+</script>
+
+<template>
+  <div class="column-editor">
+    <p v-if="!column || !info" class="column-editor-empty">
+      <span class="icon"><i class="mdi mdi-table-column" /></span>
+      Click a column heading in the table above to rename it, change how its cells are read, or leave it out.
+    </p>
+
+    <template v-else>
+      <header class="column-editor-header">
+        <span class="column-editor-letter">{{ info.letter }}</span>
+        <h3 class="column-editor-title">
+          <input
+            v-if="titleField"
+            :value="nameText"
+            class="column-editor-name"
+            @input="typeName(($event.target as HTMLInputElement).value)"
+            @blur="leaveName"
+            :class="{ 'is-invalid': !!outputNameError }"
+            type="text"
+            spellcheck="false"
+            :placeholder="info.key"
+            :aria-label="`Output name for ${info.key}`"
+            :aria-invalid="!!outputNameError"
+            :title="outputNameError ?? 'The name this column has in the output'"
+          />
+          <template v-else>{{ info.key }}</template>
+        </h3>
+        <span class="column-editor-nav buttons are-small has-addons">
+          <b-button icon-left="chevron-left" aria-label="Previous column" :disabled="position <= 0" @click="step(-1)" />
+          <b-button icon-left="chevron-right" aria-label="Next column" :disabled="position >= sheet.columns.length - 1" @click="step(1)" />
+        </span>
+      </header>
+      <p class="column-editor-samples">
+        <template v-if="renamed">Column <strong>{{ info.key }}</strong> · </template>Detected as <strong>{{ info.type }}</strong>
+        <template v-if="info.samples.length"> · {{ info.samples.map((s) => JSON.stringify(s)).join(', ') }}</template>
+      </p>
+
+      <b-notification v-for="(p, i) in problems" :key="i" class="column-editor-problem" type="is-danger" :closable="false" role="alert">{{ p.message }}</b-notification>
+
+      <div v-if="rule" class="column-editor-rule">
+        <span class="icon is-small"><i class="mdi" :class="rule.exclude ? 'mdi-eye-off-outline' : 'mdi-code-braces'" /></span>
+        <p>
+          <template v-if="rule.exclude">Left out by the pattern rule <code>{{ rule.source }}</code>.</template>
+          <template v-else>
+            Output as <code>{{ rule.path }}</code> by the pattern rule <code>{{ rule.source }}</code> → <code>{{ rule.target }}</code>.
+          </template>
+          A change to the settings below gives this column a place of its own, and the rule then passes it by.
+        </p>
+        <b-button size="is-small" icon-left="arrow-right" @click="emit('groups')">Edit rule</b-button>
+      </div>
+
+      <b-field class="column-editor-include">
+        <b-switch :model-value="!column.exclude" size="is-small" @update:model-value="column.exclude = !$event">Include this column in the output</b-switch>
+      </b-field>
+
+      <fieldset class="column-editor-fields" :disabled="column.exclude">
+        <b-field label="Group" :message="group ? undefined : ruleGroup ? 'Placed by the pattern rule. Choosing a group here takes the column out of the rule.' : 'Put related columns together in a nested object or a list.'">
+          <b-field>
+            <b-select v-model="groupChoice" size="is-small" expanded>
+              <option v-if="ruleGroup" :value="RULE">{{ ruleGroup }}</option>
+              <option v-else value="">Not in a group</option>
+              <option v-for="g in draft.groups" :key="g.id" :value="g.id">{{ g.path }} ({{ GROUP_KINDS.find((k) => k.value === g.kind)?.label.toLowerCase() }})</option>
+              <option v-for="kind in GROUP_KINDS" :key="kind.value" :value="`new:${kind.value}`">New {{ kind.label.toLowerCase() }}…</option>
+            </b-select>
+            <p v-if="group || ruleGroup" class="control"><b-button size="is-small" icon-left="arrow-right" @click="emit('groups')">{{ group ? 'Edit group' : 'Edit rule' }}</b-button></p>
+          </b-field>
+        </b-field>
+
+        <b-field
+          v-if="!group"
+          label="Output name"
+          :type="pathError ? 'is-danger' : undefined"
+          :message="pathError ?? 'Dots nest it (size.width); a trailing [] adds it to a list (tags[]).'"
+        >
+          <b-input v-model="column.path" size="is-small" :placeholder="rule && !rule.exclude ? rule.path : column.source" spellcheck="false" :disabled="!!column.rawKey.trim()" />
+        </b-field>
+        <b-field v-else-if="group.kind === 'object'" label="Key in the group" :message="`Output as ${group.path}.${column.leaf.trim() || column.source}`">
+          <b-input v-model="column.leaf" size="is-small" :placeholder="column.source" spellcheck="false" />
+        </b-field>
+        <b-field v-else-if="group.kind === 'records'" class="column-editor-record" grouped>
+          <b-field :label="`This item's ${group.keyField || 'key'}`" expanded><b-input v-model="column.itemId" size="is-small" :placeholder="column.source" spellcheck="false" /></b-field>
+          <b-field label="Value goes in" expanded><b-input v-model="column.leaf" size="is-small" placeholder="value" spellcheck="false" /></b-field>
+        </b-field>
+        <p v-else class="column-editor-note">Its value is added to the list <code>{{ group.path }}</code>.</p>
+
+        <div class="column-editor-split" :class="{ 'is-on': split }">
+          <b-switch v-model="split" size="is-small">Split each cell into a list</b-switch>
+          <p v-if="!split" class="column-editor-split-hint">
+            <template v-if="looksSplit">Cells here hold several values, such as <code>{{ looksSplit.sample }}</code>.</template>
+            <template v-else>For cells that hold several values, such as <code>a.pdf|b.pdf</code> or <code>north, south, east</code>.</template>
+          </p>
+          <template v-else>
+            <b-field class="column-editor-split-options" grouped>
+              <b-field label="Split on">
+                <b-select v-model="separatorChoice" size="is-small">
+                  <option v-for="s in LIST_SEPARATORS" :key="s.value" :value="s.value">{{ s.label }}</option>
+                  <option :value="OTHER">Other…</option>
+                </b-select>
+              </b-field>
+              <b-field v-if="separatorChoice === OTHER" label="Separator">
+                <b-input v-model="column.cast.listSeparator" class="cast-separator" size="is-small" placeholder="::" spellcheck="false" aria-label="Separator" />
+              </b-field>
+              <b-field label="Read each item as" expanded>
+                <b-select v-model="column.cast.listOf" size="is-small" expanded>
+                  <option v-for="item in LIST_ITEM_FORMATS" :key="item.value" :value="item.value">{{ item.label }}</option>
+                </b-select>
+              </b-field>
+            </b-field>
+            <p v-if="splitExample" class="column-editor-split-hint">{{ splitExample }}</p>
+          </template>
+        </div>
+
+        <CastFields v-if="!split" :cast="column.cast" without-list />
+
+        <b-field v-if="column.cast.kind === 'auto' && (holdsDates || column.datetime)" label="Date and time cells" message="Applies to cells the spreadsheet stores as real dates.">
+          <b-select v-model="column.datetime" size="is-small" expanded>
+            <option value="">As the sheet's setting</option>
+            <option v-for="mode in DATE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }} ({{ mode.example }})</option>
+          </b-select>
+        </b-field>
+        <b-field v-if="usesDecimalComma(column.cast)" label="Decimal comma" message="Whether 1.234,5 means one thousand two hundred and thirty-four and a half.">
+          <b-select v-model="column.decimalComma" size="is-small" expanded>
+            <option value="">As the sheet's setting</option>
+            <option value="yes">Yes: 1.234,5</option>
+            <option value="no">No: 1,234.5</option>
+          </b-select>
+        </b-field>
+
+        <b-field label="Default" message="Used where a cell is empty.">
+          <b-input v-model="column.defaultValue" size="is-small" placeholder="none" />
+        </b-field>
+
+        <div class="column-editor-flags">
+          <b-tooltip label="Rows without a value are imported but flagged invalid, and hidden from queries." multilined position="is-top">
+            <b-switch v-model="column.required" size="is-small">Required</b-switch>
+          </b-tooltip>
+          <b-switch v-model="column.filterable" size="is-small">Filterable</b-switch>
+          <b-switch v-model="column.sortable" size="is-small">Sortable</b-switch>
+          <b-tooltip label="Included in the endpoint's full-text search (?q=)." position="is-top">
+            <b-switch v-model="column.searchable" size="is-small">Searchable</b-switch>
+          </b-tooltip>
+        </div>
+
+        <b-field label="Description" message="Kept in the endpoint's schema.">
+          <b-input v-model="column.description" size="is-small" />
+        </b-field>
+
+        <b-collapse class="column-editor-advanced" animation="slide" :model-value="!!column.rawKey.trim()">
+          <template #trigger="{ open }">
+            <a class="column-editor-advanced-toggle" role="button">{{ open ? 'Hide' : 'Show' }} advanced placement</a>
+          </template>
+          <b-field
+            label="Key segment (JSON)"
+            :type="keyError ? 'is-danger' : undefined"
+            :message="keyError ?? 'A key segment tree of the core library: object, array, inner_object, plain_array. It overrides the name and group above.'"
+          >
+            <b-input v-model="column.rawKey" type="textarea" size="is-small" rows="3" :placeholder="KEY_EXAMPLE" spellcheck="false" />
+          </b-field>
+        </b-collapse>
+      </fieldset>
+
+      <div class="column-editor-actions buttons are-small">
+        <b-button icon-left="restore" @click="resetColumn">Reset this column</b-button>
+      </div>
+    </template>
+  </div>
+</template>

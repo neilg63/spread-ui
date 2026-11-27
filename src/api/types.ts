@@ -1,0 +1,264 @@
+/**
+ * Shapes of spreadsheet-api's requests and responses. The mapping document mirrors
+ * `src/sheet/mapping.rs` in the API: it lists only overrides, and the API rejects
+ * properties it does not know.
+ */
+
+export type FieldType = 'auto' | 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime' | 'time' | 'array'
+export type DateTimeStyle = 'full' | 'simple' | 'date' | 'time' | 'hm'
+export type ColumnNames = 'header' | 'header_numbered' | 'a1' | 'numbered'
+export type Unmapped = 'keep' | 'drop'
+export type ImportMode = 'replace' | 'upsert'
+
+/** How the worksheet is read, before any column is mapped. */
+export interface SourceOptions {
+  header_row?: number
+  header_rows?: number
+  data_start?: number
+  no_header?: boolean
+  column_names?: ColumnNames
+  decimal_comma?: boolean
+  datetime?: DateTimeStyle
+  max_rows?: number
+}
+
+/** A placement in the core library's KeySegment tree; a plain string is a flat key. */
+export type KeySegment =
+  | string
+  | { type: 'excluded' }
+  | { type: 'simple'; key: string }
+  | { type: 'object'; key: string; next: KeySegment }
+  | { type: 'array'; container: string; identifier: string | number; key_field: string; next: KeySegment }
+  | { type: 'inner_object'; identifier: string | number; field: string; next: KeySegment }
+  | { type: 'plain_array'; container: string }
+
+export interface FieldMapping {
+  source: string
+  path?: string
+  key?: KeySegment
+  type?: FieldType
+  format?: string
+  precision?: number
+  default?: string | number | boolean
+  datetime?: DateTimeStyle
+  decimal_comma?: boolean
+  required?: boolean
+  description?: string
+  filterable?: boolean
+  sortable?: boolean
+  searchable?: boolean
+  exclude?: boolean
+}
+
+export interface PatternMapping {
+  source: string
+  target: string
+  type?: FieldType
+  format?: string
+}
+
+export type FilterOp =
+  | 'eq'
+  | 'ne'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'between'
+  | 'not_between'
+  | 'starts_with'
+  | 'ends_with'
+  | 'contains'
+  | 'in'
+  | 'not_in'
+  | 'any'
+  | 'not_empty'
+  | 'empty'
+
+export interface FilterRule {
+  field: string
+  op: FilterOp
+  value?: unknown
+  case_sensitive?: boolean
+}
+
+export type FilterNode = { all: FilterNode[] } | { any: FilterNode[] } | { not: FilterNode } | FilterRule
+
+export interface MappingDoc {
+  title?: string
+  description?: string
+  collection?: string
+  source?: SourceOptions
+  primary_key?: string[]
+  fields?: FieldMapping[]
+  patterns?: PatternMapping[]
+  exclude?: string[]
+  exclude_paths?: string[]
+  filter?: string | FilterNode
+  omit_nulls?: boolean
+  unmapped?: Unmapped
+}
+
+/** A problem in a mapping document, addressed by a path into it such as `fields[2].format`. */
+export interface MappingError {
+  path: string
+  message: string
+}
+
+/** One source column of a worksheet, as the API describes it. */
+export interface ColumnInfo {
+  /** 1-based position in the sheet. */
+  index: number
+  /** Spreadsheet letter: A, B … AA. */
+  letter: string
+  /** The natural key: the header text in snake_case. */
+  key: string
+  /** The type detected from the first rows. */
+  type: string
+  samples: unknown[]
+}
+
+export interface FieldSpec {
+  path: string
+  type: string
+  required: boolean
+  searchable: boolean
+  filterable: boolean
+  sortable: boolean
+}
+
+export type Row = Record<string, unknown>
+
+/** A pattern rule the sheet's own column names invite: columns that start or end the same. */
+export interface PatternSuggestion {
+  source: string
+  target: string
+  /** Where the text the columns share stands in their names. */
+  shared: 'start' | 'end'
+  shared_text: string
+  /** The name the pattern gives the part that differs. */
+  capture: string
+  columns: string[]
+  /** The part of each column's name that differs, in the order of `columns`. */
+  values: string[]
+}
+
+/** The mapping-screen view of one worksheet. */
+export interface SheetOverview {
+  dataset_id: string
+  sheet: string | null
+  sheet_index: number
+  header_row: number | null
+  data_start: number
+  row_count: number
+  columns: ColumnInfo[]
+  /** Absent from an API older than the suggestions. */
+  pattern_suggestions?: PatternSuggestion[]
+  mapping: MappingDoc
+  mapping_errors: MappingError[]
+  field_spec: FieldSpec[]
+  rows: Row[]
+  collection?: { id: string; name: string; reused_mapping: boolean }
+  schema_version?: { id: string; version: number; status: string }
+}
+
+export interface Allowance {
+  plan: string
+  imports_left_hour: number
+  max_rows: number
+  credits: number
+  features: string[]
+}
+
+export interface UploadInfo {
+  id: string
+  filename: string
+  size: number
+  source_kind: string
+  sheets: string[]
+}
+
+export interface SkippedSheet {
+  sheet: string | null
+  sheet_index: number
+  reason: string
+}
+
+export interface UploadResponse {
+  upload: UploadInfo
+  datasets: SheetOverview[]
+  skipped: SkippedSheet[]
+  allowance?: Allowance
+}
+
+export interface DatasetSummary {
+  id: string
+  name: string
+  sheet: string | null
+  /** `mapping`, `importing`, `imported`, `superseded` or `failed`. */
+  status: string
+  collection: { id: string; name: string; current: string | null }
+  /** Who may read the rows: `unlisted` (anyone with the id), `public` or `private`. */
+  visibility: 'unlisted' | 'public' | 'private'
+  schema_version: { id: string; version: number; status: string }
+  primary_key: string[]
+  num_rows: number
+  num_invalid: number
+  error: string | null
+  filename: string | null
+  /** False once the source file has been deleted: the mapping can no longer be changed. */
+  source_available: boolean
+  created_at: string
+  imported_at: string | null
+  mapping_deadline: string | null
+  expires_at: string | null
+}
+
+export interface ConfigureResponse {
+  dataset: DatasetSummary
+  saved: boolean
+  /** JSON Schema (draft 2020-12) of one output row. */
+  definition: Record<string, unknown>
+  preview: SheetOverview
+}
+
+export interface ImportResponse {
+  dataset: DatasetSummary
+  mode: ImportMode
+  rows_imported: number
+  rows_retained: number
+  num_rows: number
+  num_invalid: number
+  invalid_rows: unknown[]
+  field_spec: FieldSpec[]
+  duration_ms: number
+}
+
+export interface AccountInfo {
+  /** `guest`, `registered`, `service`, or `token` when acting through an access token. */
+  account: string
+  user_ref: string
+  profile: unknown
+  allowance: Allowance
+  login: string[]
+  max_upload_bytes: number
+}
+
+export interface Option<T extends string = string> {
+  value: T
+  label: string
+}
+
+/** `GET /mapping/options`: the value lists behind the mapping and filter widgets. */
+export interface MappingOptions {
+  field_types: (Option<FieldType> & { options?: string[] })[]
+  formats: { description: string; examples: Option[] }
+  datetime_styles: { value: DateTimeStyle; example: string }[]
+  column_names: Option<ColumnNames>[]
+  unmapped: Option<Unmapped>[]
+  import_modes: Option<ImportMode>[]
+  path_syntax: { nested: string; append_to_list: string; patterns: { source: string; target: string; label: string }[] }
+  /** How many rows a preview may hold; absent on an API without `?rows=`. */
+  preview_rows?: { default: number; max: number; options: number[] }
+  filter_ops: (Option<FilterOp> & { value_shape?: 'none' | 'list' | '[low, high]' })[]
+}

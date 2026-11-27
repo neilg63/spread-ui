@@ -1,0 +1,1419 @@
+/*
+ * Global stylesheet for spread-ui.
+ *
+ * This is the one place app-specific visual rules live (everything else comes from
+ * Bulma/Buefy). It is imported last in src/main.ts, after bulma.css, buefy.css, the MDI
+ * icon font and the JSON viewer's own sheet, so a selector of equal specificity here wins.
+ * The .vue files carry no <style> blocks, only semantic class names, so the whole app can
+ * be restyled by editing this file, or by importing another stylesheet after it.
+ *
+ * Class name map, by area:
+ *   App shell      .app-navbar, .app-navbar-brand, .app-navbar-title, .app-navbar-page-title
+ *                  (the page's h1, after a divider), .app-navbar-links, .app-navbar-link,
+ *                  .app-theme-switch, .app-theme-switch-button (.is-dark shows a sun, .is-light a moon),
+ *                  .app-main (the page area; its side padding widens above 1600px)
+ *   Every view     .view-page, .view-<route>, .view-title, .view-subtitle, .view-form
+ *   Upload         .upload-panel, .upload-dropzone (.is-hovered while a file is dragged over it,
+ *                  .is-busy while one is sent, .is-compact when it replaces a file), -input, -icon,
+ *                  -title, -formats, -limit, -progress; .upload-summary (the bar naming the file
+ *                  in use: -icon, -name, -meta, -actions); .upload-error
+ *   Convert        .convert-steps (what the page does, before a file is in), .convert-sheets (the
+ *                  worksheet tabs), .convert-reused, .convert-locked, .convert-skipped,
+ *                  .convert-workbench (settings beside output), .convert-settings, .convert-output
+ *   Sheet table    .sheet-table-panel, .sheet-table-toolbar (-summary, -size (how many rows to preview),
+ *                  -hint, -group-actions, -group-label), .sheet-table-scroll, .sheet-table, .sheet-row-number,
+ *                  th.sheet-column (.is-ruled when a pattern rule places it, .is-current, .is-excluded, .is-customised, .has-problem,
+ *                  .is-grouped with .is-group-0 to .is-group-5 for the group's colour),
+ *                  .sheet-column-top, -check, -letter, -type (.is-cast when set by hand), -problem,
+ *                  -eye (leaves the column out or puts it back), .sheet-table-restore,
+ *                  -button (the heading itself), -name, -target (the output name where it differs),
+ *                  -rename (the box a double-click on the name opens; .is-invalid while the name is not usable),
+ *                  td.sheet-cell (.is-number, .is-current, .is-excluded)
+ *   Column editor  .column-editor, -empty, -header, -letter, -title, -name (the title as a box: the output name), -nav, -samples, -problem,
+ *                  -include, -fields, -record, -note, -flags, -advanced, -advanced-toggle, -actions
+ *   Casting        .cast-fields (.is-compact inside a pattern rule), .cast-kind, .cast-option,
+ *                  .cast-words, .cast-list, .cast-separator
+ *   Groups         .groups-panel, .groups-empty, .group-card (.is-group-0 to .is-group-5),
+ *                  .group-card-header, .group-path, .group-kind, .group-key-field, .group-remove,
+ *                  .group-blurb, .group-members, .group-member-name, .group-member-actions,
+ *                  .group-add-column, .group-shape (the resulting JSON shape), .groups-new, -label;
+ *                  .pattern-rules, -title, -blurb, .pattern-rule, .pattern-source, -arrow, -target,
+ *                  -cast, -remove, -option-code, -option-note (autocomplete rows), -matches,
+ *                  -match (a matched column, its differing part in <mark>), -shape, -add,
+ *                  -found (a pattern detected in the sheet), -found-label, -found-count
+ *   Sheet options  .sheet-options, -title, -header, -grid, -output; .optional-number
+ *   Filter         .filter-builder, .filter-blurb, .filter-mode, .filter-problem, .filter-combine,
+ *                  .filter-rule, -field, -op, -value, -case, -remove; .filter-add
+ *   JSON preview   .json-preview, -header, -tabs, -status (.is-fresh, .is-stale, .is-loading,
+ *                  .is-error), -refresh, -error, -problems, -caption, -body (.is-behind while it
+ *                  shows rows from earlier settings)
+ *   Endpoint       .endpoint-panel (.is-live once published), .endpoint-header, -title, -mode,
+ *                  -publish, -error, -blurb, -invalid, -url, -link (.is-pending before publishing),
+ *                  -copy, -examples, -note
+ *   Settings       .settings-form, .settings-actions, .settings-account, -title, -list, .settings-feature
+ */
+
+/*
+ * Colours. The root element carries `data-theme` (light or dark: see lib/theme.ts), which
+ * Bulma and Buefy follow too. The dark set is the base; the light set replaces it in light
+ * mode, except inside the top bar, which stays dark in both.
+ */
+:root,
+:root[data-theme='light'] .app-navbar {
+  --sui-accent: #3dd6b4;
+  --sui-accent-tint: rgba(61, 214, 180, 0.12);
+  --sui-bg: #121212;
+  --sui-surface: #1a1a1a;
+  --sui-surface-hover: #232323;
+  --sui-border: #2c2c2c;
+  --sui-text-muted: #aaa;
+  --sui-danger: #ff6b7d;
+  --sui-warning: #f2c14e;
+  --sui-menu-text: #ddd;
+  --sui-menu-text-hover: #fff;
+  /* One colour per group of columns, shared by its headings in the table and its card. */
+  --sui-group-0: #5aa9ff;
+  --sui-group-1: #f2a65a;
+  --sui-group-2: #c792ea;
+  --sui-group-3: #7fd962;
+  --sui-group-4: #ff7a90;
+  --sui-group-5: #e6d06c;
+}
+
+:root[data-theme='light'] {
+  /* A deeper teal: the bright one is too faint as text on white. */
+  --sui-accent: #0b8570;
+  --sui-accent-tint: rgba(11, 133, 112, 0.1);
+  --sui-bg: #fff;
+  --sui-surface: #f4f6f7;
+  --sui-surface-hover: #e8ecee;
+  --sui-border: #d5dadd;
+  --sui-text-muted: #5c6670;
+  --sui-danger: #c5283d;
+  --sui-warning: #8a6100;
+  --sui-group-0: #1f6fd0;
+  --sui-group-1: #b8650f;
+  --sui-group-2: #8546c2;
+  --sui-group-3: #3a8f1f;
+  --sui-group-4: #c9304c;
+  --sui-group-5: #8a7500;
+}
+
+/* Native controls (file pickers, scrollbars) follow the scheme. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* ---- App shell ---- */
+
+#app {
+  --sui-navbar-height: 3.25em;
+}
+
+#app .app-navbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--sui-navbar-height);
+  height: var(--sui-navbar-height);
+}
+
+#app .app-navbar-brand {
+  min-height: var(--sui-navbar-height);
+  height: var(--sui-navbar-height);
+}
+
+#app .app-navbar-title {
+  gap: 0.4rem;
+}
+
+#app .app-navbar-title .icon {
+  color: var(--sui-accent);
+}
+
+/* The page title follows the app name in the bar, after a vertical divider. */
+#app .app-navbar-page-title {
+  align-self: center;
+  margin: 0;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--sui-text-muted);
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--sui-accent);
+  white-space: nowrap;
+}
+
+.app-navbar-links {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-right: 0.5rem;
+}
+
+.app-navbar-link {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  color: var(--sui-menu-text);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.app-navbar-link:hover {
+  background: var(--sui-surface-hover);
+  color: var(--sui-menu-text-hover);
+}
+
+.app-navbar-link.router-link-exact-active {
+  color: var(--sui-accent);
+}
+
+/* On a phone the links are their icons alone. */
+@media (max-width: 520px) {
+  .app-navbar-link span:not(.icon) {
+    display: none;
+  }
+}
+
+.app-theme-switch-button {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+/* Dark mode: a yellow sun on a dark disc. */
+.app-theme-switch-button.is-dark {
+  background: #1f1f1f;
+  color: #ffd21f;
+}
+
+.app-theme-switch-button.is-dark:hover {
+  background: #2e2e2e;
+}
+
+/* Light mode: a navy moon on a pale disc. */
+.app-theme-switch-button.is-light {
+  background: #f1f1f4;
+  color: #0b0b6b;
+}
+
+.app-theme-switch-button.is-light:hover {
+  background: #fff;
+}
+
+#app .app-main {
+  margin-top: var(--sui-navbar-height);
+  /* A worksheet wants the width: the margins only open up on very wide windows. */
+  padding-inline: max(1rem, calc(1rem + (100vw - 1600px) * 0.3));
+}
+
+/* ---- Every view ---- */
+
+.view-subtitle.subtitle {
+  margin-bottom: 1rem;
+  font-size: 1.05rem;
+  color: var(--sui-text-muted);
+}
+
+/* Form labels are small and in the accent colour throughout. */
+.view-page .field > .label,
+.view-page .field-label .label {
+  margin-bottom: 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--sui-accent);
+}
+
+.view-page .field .help {
+  margin-top: 0.15rem;
+  color: var(--sui-text-muted);
+}
+
+.view-page .field .help.is-danger {
+  color: var(--sui-danger);
+}
+
+.view-page fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.view-page fieldset:disabled {
+  opacity: 0.5;
+}
+
+.view-page code {
+  padding: 0.05em 0.3em;
+  border-radius: 3px;
+  background: var(--sui-surface-hover);
+  color: inherit;
+  font-size: 0.9em;
+}
+
+.view-page .notification {
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 2.25rem 0.6rem 0.9rem;
+  font-size: 0.9rem;
+}
+
+/* ---- Upload ---- */
+
+.upload-panel {
+  margin-bottom: 1rem;
+}
+
+.upload-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 2.5rem 1rem;
+  border: 2px dashed var(--sui-border);
+  border-radius: 10px;
+  background: var(--sui-surface);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.upload-dropzone:hover,
+.upload-dropzone:focus-within,
+.upload-dropzone.is-hovered {
+  border-color: var(--sui-accent);
+  background: var(--sui-accent-tint);
+}
+
+.upload-dropzone.is-busy {
+  cursor: progress;
+}
+
+.upload-dropzone.is-compact {
+  margin-top: 0.5rem;
+  padding: 1.25rem 1rem;
+}
+
+/* The real file input: out of sight, but still focusable and announced. */
+.upload-dropzone-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.upload-dropzone-icon {
+  color: var(--sui-accent);
+}
+
+.upload-dropzone-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.upload-dropzone-formats {
+  font-family: var(--bulma-family-code, monospace);
+  font-size: 0.85rem;
+  color: var(--sui-accent);
+  white-space: pre-wrap;
+}
+
+.upload-dropzone-limit {
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.upload-dropzone-progress {
+  width: min(24rem, 100%);
+  margin-top: 0.5rem;
+}
+
+.upload-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+  background: var(--sui-surface);
+}
+
+.upload-summary-icon {
+  color: var(--sui-accent);
+}
+
+.upload-summary-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.upload-summary-meta {
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.upload-summary-actions.buttons {
+  margin: 0 0 0 auto;
+}
+
+.upload-summary-actions.buttons .button {
+  margin-bottom: 0;
+}
+
+.upload-error {
+  margin-top: 0.75rem;
+}
+
+/* ---- Convert ---- */
+
+.convert-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 1.5rem 0 0;
+  list-style: none;
+}
+
+.convert-steps li {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+  background: var(--sui-surface);
+  font-size: 0.9rem;
+  color: var(--sui-text-muted);
+}
+
+.convert-steps .icon {
+  margin-right: 0.35rem;
+  color: var(--sui-accent);
+  vertical-align: middle;
+}
+
+.convert-steps strong {
+  color: var(--bulma-text-strong);
+}
+
+.convert-sheets.tabs {
+  margin-bottom: 0.75rem;
+}
+
+.convert-reused,
+.convert-skipped {
+  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.convert-workbench.columns {
+  margin-top: 0.5rem;
+}
+
+/* The settings tabs' panels need no padding of their own beyond a little room at the top. */
+.convert-settings-tabs .tab-content {
+  padding: 0.9rem 0.1rem 0;
+}
+
+.convert-settings-tabs .tabs {
+  margin-bottom: 0;
+}
+
+/* The output stays in view while a long settings panel is scrolled. */
+@media (min-width: 1024px) {
+  .convert-output {
+    position: sticky;
+    top: calc(var(--sui-navbar-height) + 0.5rem);
+    align-self: flex-start;
+    max-height: calc(100vh - var(--sui-navbar-height) - 1rem);
+    overflow-y: auto;
+  }
+}
+
+/* ---- Sheet table ---- */
+
+.sheet-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+  min-height: 2.25rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.sheet-table-summary {
+  font-weight: 600;
+}
+
+.sheet-table-hint {
+  color: var(--sui-text-muted);
+}
+
+.sheet-table-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--sui-text-muted);
+}
+
+.sheet-table-group-actions.buttons {
+  align-items: center;
+  margin: 0 0 0 auto;
+  gap: 0.35rem;
+}
+
+.sheet-table-group-actions.buttons .button {
+  margin: 0;
+}
+
+.sheet-table-group-label {
+  font-weight: 600;
+  color: var(--sui-accent);
+}
+
+.sheet-table-scroll {
+  max-height: 21rem;
+  overflow: auto;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+}
+
+.sheet-table-scroll:focus-visible {
+  outline: 2px solid var(--sui-accent);
+  outline-offset: 1px;
+}
+
+.sheet-table.table {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: transparent;
+  font-size: 0.85rem;
+}
+
+/* The headings stay put while the rows scroll; the row numbers while the columns do. */
+.sheet-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--sui-surface);
+  border-bottom: 1px solid var(--sui-border);
+}
+
+.sheet-table .sheet-row-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 1%;
+  padding-inline: 0.5rem;
+  background: var(--sui-surface);
+  border-right: 1px solid var(--sui-border);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--sui-text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-table thead .sheet-row-number {
+  z-index: 3;
+}
+
+.sheet-table th.sheet-column {
+  min-width: 7.5rem;
+  max-width: 17rem;
+  padding: 0.3rem 0.5rem 0.4rem;
+  border-top: 3px solid transparent;
+  border-right: 1px solid var(--sui-border);
+  vertical-align: top;
+  font-weight: 400;
+}
+
+.sheet-table th.sheet-column.is-clickable {
+  cursor: pointer;
+}
+
+.sheet-table th.sheet-column:hover {
+  background: var(--sui-surface-hover);
+}
+
+.sheet-table th.sheet-column.is-current {
+  border-top-color: var(--sui-accent);
+  background: color-mix(in srgb, var(--sui-accent) 14%, var(--sui-surface));
+}
+
+.sheet-column-top {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  color: var(--sui-text-muted);
+}
+
+.sheet-column-check {
+  margin: 0;
+  accent-color: var(--sui-accent);
+  cursor: pointer;
+}
+
+.sheet-column-letter {
+  font-weight: 600;
+}
+
+.sheet-column-type {
+  margin-left: auto;
+  padding: 0 0.35rem;
+  border-radius: 3px;
+  background: var(--sui-surface-hover);
+  white-space: nowrap;
+}
+
+.sheet-column-type.is-cast {
+  background: var(--sui-accent-tint);
+  color: var(--sui-accent);
+  font-weight: 600;
+}
+
+.sheet-column-problem {
+  color: var(--sui-danger);
+}
+
+.sheet-column-eye {
+  margin-left: auto;
+  padding: 0 0.15rem;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--sui-text-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.45;
+}
+
+.sheet-column:hover .sheet-column-eye,
+.sheet-column-eye:focus-visible,
+.sheet-column-eye[aria-pressed='true'] {
+  opacity: 1;
+}
+
+.sheet-column-eye:hover:not(:disabled) {
+  color: var(--sui-accent);
+}
+
+.sheet-column-eye:disabled {
+  cursor: default;
+}
+
+.sheet-table-restore {
+  margin-left: 0.4rem;
+}
+
+.sheet-column-button {
+  display: block;
+  width: 100%;
+  margin-top: 0.15rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sheet-column-rename {
+  display: block;
+  width: 100%;
+  margin-top: 0.15rem;
+  padding: 0.05rem 0.3rem;
+  border: 1px solid var(--sui-accent);
+  border-radius: 3px;
+  background: var(--sui-bg);
+  color: var(--bulma-text-strong);
+  font-family: var(--bulma-family-code, monospace);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.sheet-column-rename:focus {
+  outline: 2px solid var(--sui-accent-tint);
+}
+
+.sheet-column-rename.is-invalid {
+  border-color: var(--sui-danger);
+}
+
+.sheet-column-button:disabled {
+  cursor: default;
+}
+
+.sheet-column-button:focus-visible {
+  outline: 2px solid var(--sui-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.sheet-column-name {
+  display: block;
+  overflow: hidden;
+  font-family: var(--bulma-family-code, monospace);
+  font-weight: 600;
+  color: var(--bulma-text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-column-target {
+  display: block;
+  overflow: hidden;
+  font-family: var(--bulma-family-code, monospace);
+  font-size: 0.8rem;
+  color: var(--sui-accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-table th.sheet-column.is-excluded .sheet-column-name {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.sheet-table th.sheet-column.is-excluded .sheet-column-target {
+  color: var(--sui-text-muted);
+}
+
+.sheet-table th.sheet-column.has-problem {
+  border-top-color: var(--sui-danger);
+}
+
+/* A grouped column wears its group's colour along the top, and in its output name. */
+.is-group-0 {
+  --sui-group: var(--sui-group-0);
+}
+.is-group-1 {
+  --sui-group: var(--sui-group-1);
+}
+.is-group-2 {
+  --sui-group: var(--sui-group-2);
+}
+.is-group-3 {
+  --sui-group: var(--sui-group-3);
+}
+.is-group-4 {
+  --sui-group: var(--sui-group-4);
+}
+.is-group-5 {
+  --sui-group: var(--sui-group-5);
+}
+
+.sheet-table th.sheet-column.is-grouped:not(.has-problem) {
+  border-top-color: var(--sui-group);
+}
+
+.sheet-table th.sheet-column.is-ruled .sheet-column-target {
+  color: var(--sui-accent);
+}
+
+.sheet-table th.sheet-column.is-grouped .sheet-column-target {
+  color: var(--sui-group);
+}
+
+.sheet-table td.sheet-cell {
+  max-width: 17rem;
+  overflow: hidden;
+  border-right: 1px solid var(--sui-border);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-table td.sheet-cell.is-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-table td.sheet-cell.is-current {
+  background: var(--sui-accent-tint);
+}
+
+.sheet-table td.sheet-cell.is-excluded {
+  opacity: 0.4;
+}
+
+/* ---- Column editor ---- */
+
+.column-editor-empty,
+.groups-empty {
+  padding: 1.25rem 1rem;
+  border: 1px dashed var(--sui-border);
+  border-radius: 6px;
+  color: var(--sui-text-muted);
+  font-size: 0.9rem;
+}
+
+.column-editor-empty .icon {
+  color: var(--sui-accent);
+  vertical-align: middle;
+}
+
+.column-editor-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.column-editor-letter {
+  display: grid;
+  place-items: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: var(--sui-accent-tint);
+  color: var(--sui-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.column-editor-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--bulma-family-code, monospace);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.column-editor-name {
+  width: 100%;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--bulma-text-strong);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+/* It reads as a title until pointed at or typed in. */
+.column-editor-name:hover {
+  border-color: var(--sui-border);
+}
+
+.column-editor-name:focus {
+  border-color: var(--sui-accent);
+  background: var(--sui-bg);
+  outline: 2px solid var(--sui-accent-tint);
+}
+
+.column-editor-name.is-invalid {
+  border-color: var(--sui-danger);
+}
+
+.column-editor-nav.buttons {
+  margin: 0;
+}
+
+.column-editor-nav.buttons .button {
+  margin-bottom: 0;
+}
+
+.column-editor-samples {
+  margin: 0.25rem 0 0.75rem;
+  overflow: hidden;
+  font-size: 0.8rem;
+  color: var(--sui-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.column-editor .field,
+.sheet-options .field,
+.filter-builder .field {
+  margin-bottom: 0.7rem;
+}
+
+.column-editor-rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--sui-border);
+  border-left: 3px solid var(--sui-accent);
+  border-radius: 4px;
+  background: var(--sui-accent-tint);
+  font-size: 0.82rem;
+}
+
+.column-editor-rule .icon {
+  margin-top: 0.15rem;
+  color: var(--sui-accent);
+}
+
+.column-editor-rule p {
+  flex: 1;
+}
+
+.column-editor-rule .button {
+  flex: none;
+}
+
+.column-editor-split {
+  margin-bottom: 0.75rem;
+}
+
+.column-editor-split.is-on {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+}
+
+.column-editor-split-options {
+  margin: 0.5rem 0 0;
+}
+
+.column-editor-split-hint {
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--sui-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.column-editor-note {
+  margin-bottom: 0.7rem;
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.column-editor-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.1rem;
+  margin: 0.25rem 0 0.8rem;
+}
+
+.column-editor-advanced-toggle,
+.column-editor-advanced .collapse-trigger {
+  font-size: 0.8rem;
+}
+
+.column-editor-advanced .collapse-content {
+  margin-top: 0.5rem;
+}
+
+.column-editor-actions.buttons {
+  margin-top: 0.75rem;
+}
+
+/* ---- Casting ---- */
+
+.cast-fields .field.is-grouped {
+  gap: 0.6rem;
+}
+
+.cast-fields .field.is-grouped > .field {
+  margin-bottom: 0;
+}
+
+.cast-separator {
+  width: 4.5rem;
+}
+
+.cast-fields.is-compact .field {
+  margin-bottom: 0.4rem;
+}
+
+/* ---- Groups ---- */
+
+.group-card {
+  margin-bottom: 0.9rem;
+  padding: 0.7rem 0.8rem 0.6rem;
+  border: 1px solid var(--sui-border);
+  border-left: 4px solid var(--sui-group, var(--sui-accent));
+  border-radius: 6px;
+  background: var(--sui-surface);
+}
+
+.group-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.6rem;
+}
+
+.group-card-header .field {
+  margin-bottom: 0;
+}
+
+.group-path {
+  flex: 1 1 8rem;
+}
+
+.group-key-field {
+  flex: 0 1 7rem;
+}
+
+.group-remove {
+  margin-left: auto;
+}
+
+.group-blurb {
+  margin: 0.4rem 0;
+  font-size: 0.8rem;
+  color: var(--sui-text-muted);
+}
+
+.group-members.table {
+  margin-bottom: 0.5rem;
+  background: transparent;
+  font-size: 0.85rem;
+}
+
+.group-members.table th {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--sui-text-muted);
+}
+
+.group-members.table td {
+  vertical-align: middle;
+}
+
+.group-member-name {
+  font-family: var(--bulma-family-code, monospace);
+}
+
+.group-member-actions {
+  width: 1%;
+}
+
+.group-add-column {
+  margin-bottom: 0.5rem;
+}
+
+.group-shape {
+  padding: 0.4rem 0.6rem;
+  border-radius: 4px;
+  background: var(--sui-bg);
+  color: var(--sui-text-muted);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.groups-new.buttons {
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.25rem 0 0;
+}
+
+.groups-new.buttons .button {
+  margin: 0;
+}
+
+.groups-new-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--sui-accent);
+}
+
+.pattern-rules {
+  margin-top: 1.25rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--sui-border);
+}
+
+.pattern-rules-title,
+.sheet-options-title {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sui-text-muted);
+}
+
+.pattern-rules-blurb,
+.filter-blurb {
+  margin-bottom: 0.7rem;
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.pattern-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.4rem 0.5rem;
+  margin-bottom: 0.7rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+}
+
+.pattern-rule .field {
+  margin-bottom: 0;
+}
+
+/* level with the inputs, below their labels */
+.pattern-arrow,
+.pattern-remove {
+  margin-top: 1.5rem;
+}
+
+.pattern-arrow {
+  color: var(--sui-text-muted);
+}
+
+.pattern-rule .dropdown-menu {
+  min-width: 100%;
+  width: max-content;
+  max-width: min(32rem, 90vw);
+}
+
+.pattern-rule .dropdown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  white-space: normal;
+}
+
+.pattern-rule .dropdown-item code,
+.pattern-found code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8rem;
+}
+
+.pattern-option-note {
+  font-size: 0.75rem;
+  color: var(--sui-text-muted);
+}
+
+.pattern-matches,
+.pattern-cast,
+.pattern-shape {
+  grid-column: 1 / -1;
+}
+
+.pattern-matches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.4rem;
+  font-size: 0.78rem;
+  color: var(--sui-text-muted);
+}
+
+.pattern-match {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--sui-border);
+  border-radius: 4px;
+  font-family: var(--bulma-family-code, monospace);
+}
+
+.pattern-match mark {
+  padding: 0;
+  background: transparent;
+  color: var(--sui-accent);
+  font-weight: 600;
+}
+
+.pattern-shape {
+  margin: 0;
+}
+
+.pattern-left-out .field-body,
+.pattern-left-out {
+  font-size: 0.8rem;
+}
+
+.pattern-left-out-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-right: 0.5rem;
+  color: var(--sui-text-muted);
+}
+
+.pattern-matches.is-left-out .pattern-match {
+  text-decoration: line-through;
+}
+
+.pattern-option-plain {
+  font-size: 0.8rem;
+}
+
+.pattern-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pattern-found-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--sui-accent);
+}
+
+.pattern-found-count {
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--sui-accent-tint);
+  color: var(--sui-accent);
+  font-size: 0.7rem;
+}
+
+/* ---- Sheet options ---- */
+
+.sheet-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0 0.75rem;
+}
+
+.sheet-options-output {
+  margin-top: 1.1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--sui-border);
+}
+
+/* ---- Filter ---- */
+
+.filter-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.filter-rule-field {
+  flex: 1 1 8rem;
+}
+
+.filter-rule-field select,
+.filter-rule-field .select {
+  width: 100%;
+}
+
+.filter-rule-value {
+  flex: 1 1 6rem;
+}
+
+.filter-rule-case {
+  margin: 0 0.1rem;
+}
+
+/* ---- JSON preview ---- */
+
+.json-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+.json-preview-tabs.tabs {
+  margin-bottom: 0;
+}
+
+.json-preview-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--sui-text-muted);
+}
+
+.json-preview-status.is-fresh {
+  color: var(--sui-accent);
+}
+
+.json-preview-status.is-stale {
+  color: var(--sui-warning);
+}
+
+.json-preview-status.is-error {
+  color: var(--sui-danger);
+}
+
+.json-preview-problems {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--sui-danger);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sui-danger) 10%, transparent);
+  font-size: 0.85rem;
+  list-style: none;
+}
+
+.json-preview-caption {
+  margin-bottom: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--sui-text-muted);
+}
+
+.json-preview-body {
+  max-height: 30rem;
+  overflow: auto;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+  background: var(--sui-surface);
+  transition: opacity 0.15s;
+}
+
+.json-preview-body.is-behind {
+  opacity: 0.55;
+}
+
+/* The viewer brings its own light and dark colours; only its frame is ours. */
+.json-preview-body .jv-container {
+  background: transparent;
+  font-size: 0.82rem;
+}
+
+.json-preview-body .jv-container .jv-code {
+  padding: 0.75rem 0.9rem;
+}
+
+/* ---- Endpoint ---- */
+
+.endpoint-panel {
+  margin-top: 1rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+  background: var(--sui-surface);
+}
+
+.endpoint-panel.is-live {
+  border-color: var(--sui-accent);
+}
+
+.endpoint-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.endpoint-header .field {
+  margin-bottom: 0;
+}
+
+.endpoint-title {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-right: auto;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.endpoint-panel.is-live .endpoint-title .icon {
+  color: var(--sui-accent);
+}
+
+.endpoint-blurb,
+.endpoint-note {
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.endpoint-invalid,
+.endpoint-note.is-warning {
+  color: var(--sui-warning);
+}
+
+.endpoint-url {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: 4px;
+  background: var(--sui-bg);
+}
+
+.endpoint-link {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--bulma-family-code, monospace);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.endpoint-link.is-pending {
+  color: var(--sui-text-muted);
+}
+
+.endpoint-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.1rem;
+  margin: 0.5rem 0;
+  font-size: 0.85rem;
+  list-style: none;
+}
+
+/* ---- Settings ---- */
+
+.view-settings .box {
+  max-width: 52rem;
+}
+
+.settings-account-title {
+  margin-bottom: 0.6rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.settings-account-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1rem;
+  font-size: 0.9rem;
+}
+
+.settings-account-list dt {
+  font-weight: 600;
+  color: var(--sui-accent);
+}
+
+.settings-feature.tag {
+  margin: 0 0.25rem 0.25rem 0;
+}

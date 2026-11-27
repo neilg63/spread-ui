@@ -1,0 +1,442 @@
+import { computed, ref, watch } from 'vue'
+import { defineStore } from 'pinia'
+import { ApiFailure, createApi, isCancelled, toFailure } from '../api/client'
+import type { AccountInfo, ColumnInfo, DatasetSummary, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SheetOverview, SkippedSheet, UploadInfo } from '../api/types'
+import { compileDraft, draftFromMapping, syncColumns, type Compiled, type SheetDraft } from '../lib/mapping'
+import { checkFile, DEFAULT_MAX_BYTES } from '../lib/uploadRules'
+import { usePreferencesStore } from './preferences'
+
+const STORAGE_KEY = 'spread-ui.workspace.v1'
+
+/** How long the settings must be left alone before the preview is fetched again. */
+const PREVIEW_DELAY_MS = 400
+
+/** A problem with a sheet's mapping, tied to a column where it can be. */
+export interface SheetProblem {
+  /** Where in the mapping document, e.g. `fields[2].format` or `source.header_row`. */
+  path: string
+  message: string
+  /** The natural key of the column at fault, when the problem is one column's. */
+  column?: string
+}
+
+/** One worksheet of the uploaded file: its columns, the mapping being edited, and the latest preview. */
+export interface SheetState {
+  datasetId: string
+  /** The worksheet's name; null for a delimited text file, which has one unnamed sheet. */
+  sheet: string | null
+  sheetIndex: number
+  collection: string
+  /** Whether the mapping came from an earlier upload of the same file and sheet. */
+  reusedMapping: boolean
+  columns: ColumnInfo[]
+  /** Pattern rules the column names suggest. Absent from a workspace saved before they existed. */
+  patternSuggestions?: PatternSuggestion[]
+  /** The first rows as read, before any column is mapped: what the table shows. */
+  sourceRows: Row[]
+  rowCount: number
+  headerRow: number | null
+  dataStart: number
+  draft: SheetDraft
+  /** The first rows after mapping: what the JSON preview shows. */
+  rows: Row[]
+  fieldSpec: FieldSpec[]
+  /** JSON Schema of one output row. */
+  definition: Record<string, unknown> | null
+  problems: SheetProblem[]
+  /** A failure that is not about the mapping: the API unreachable, the upload expired. */
+  previewError: string | null
+  loading: boolean
+  /** The `source` options and preview size the columns and source rows were read with. */
+  sourceJson: string
+  /** The mapping document and preview size the preview on show was made from; empty before the first. */
+  previewJson: string
+  dataset: DatasetSummary | null
+  publishing: boolean
+  publishError: string | null
+  /** The result of the last import, once the sheet has been published. */
+  published: ImportResponse | null
+  /** The mapping document that was published, as JSON, to tell when it has changed since. */
+  publishedJson: string
+}
+
+interface Persisted {
+  apiBase: string
+  upload: UploadInfo | null
+  skipped: SkippedSheet[]
+  sheets: SheetState[]
+  active: number
+}
+
+function loadFromStorage(apiBase: string): Persisted | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as Persisted | null
+    // Datasets belong to the API they were uploaded to.
+    return saved && saved.apiBase === apiBase && Array.isArray(saved.sheets) && saved.upload ? saved : null
+  } catch {
+    return null
+  }
+}
+
+function hasCustomisation(doc: MappingDoc): boolean {
+  return Object.keys(doc).some((key) => key !== 'source' && key !== 'unmapped' && key !== 'omit_nulls') || doc.unmapped === 'drop' || !!doc.omit_nulls
+}
+
+/** The sizes offered when the API does not list its own. */
+export const PREVIEW_SIZES = [10, 30, 50, 100, 250, 500, 1000]
+
+/** A mapping document and the preview size it was asked for with: what a preview depends on. */
+function previewKey(doc: MappingDoc, rows: number): string {
+  return `${rows}:${JSON.stringify(doc)}`
+}
+
+function sheetFromOverview(overview: SheetOverview, rows: number): SheetState {
+  const sourceJson = previewKey({ source: overview.mapping.source ?? {} }, rows)
+  return {
+    datasetId: overview.dataset_id,
+    sheet: overview.sheet,
+    sheetIndex: overview.sheet_index,
+    collection: overview.collection?.name ?? '',
+    reusedMapping: !!overview.collection?.reused_mapping || hasCustomisation(overview.mapping),
+    columns: overview.columns,
+    patternSuggestions: overview.pattern_suggestions ?? [],
+    sourceRows: overview.rows,
+    rowCount: overview.row_count,
+    headerRow: overview.header_row,
+    dataStart: overview.data_start,
+    draft: draftFromMapping(overview.mapping, overview.columns),
+    rows: overview.rows,
+    fieldSpec: overview.field_spec,
+    definition: null,
+    problems: overview.mapping_errors.map((e) => ({ ...e })),
+    previewError: null,
+    loading: false,
+    // With a reused mapping the rows above are already mapped: an empty value has the unmapped ones fetched.
+    sourceJson: hasCustomisation(overview.mapping) ? '' : sourceJson,
+    previewJson: '',
+    dataset: null,
+    publishing: false,
+    publishError: null,
+    published: null,
+    publishedJson: '',
+  }
+}
+
+export const useWorkspaceStore = defineStore('workspace', () => {
+  const prefs = usePreferencesStore()
+  const api = computed(() => createApi(prefs.api))
+
+  // ---- The account and the API's option lists ----
+
+  const account = ref<AccountInfo | null>(null)
+  const accountError = ref<string | null>(null)
+  const options = ref<MappingOptions | null>(null)
+
+  /** Whether the caller's plan allows columns to be renamed, cast and grouped. Assumed until the API says otherwise. */
+  const canCustomise = computed(() => account.value?.allowance.features.includes('custom_schema') ?? true)
+  const canLink = computed(() => account.value?.allowance.features.includes('links') ?? false)
+  /** The largest file accepted: this app's own limit, or the API's for this caller when that is lower. */
+  const maxUploadBytes = computed(() => Math.min(DEFAULT_MAX_BYTES, account.value?.max_upload_bytes ?? Number.POSITIVE_INFINITY))
+
+  async function loadAccount() {
+    accountError.value = null
+    try {
+      const [me, lists] = await Promise.all([api.value.account(), api.value.mappingOptions()])
+      account.value = me
+      options.value = lists
+    } catch (err) {
+      account.value = null
+      accountError.value = toFailure(err, prefs.api).message
+    }
+  }
+
+  // ---- The uploaded file and its sheets ----
+
+  const saved = loadFromStorage(prefs.api)
+  const upload = ref<UploadInfo | null>(saved?.upload ?? null)
+  const skipped = ref<SkippedSheet[]>(saved?.skipped ?? [])
+  // Restored sheets start idle and without rows, which are not kept in the browser: both previews are fetched afresh.
+  const sheets = ref<SheetState[]>((saved?.sheets ?? []).map((s) => ({ ...s, loading: false, publishing: false, sourceJson: '', previewJson: '', previewError: null })))
+  const active = ref(Math.min(saved?.active ?? 0, Math.max(0, (saved?.sheets.length ?? 1) - 1)))
+  const sheet = computed<SheetState | null>(() => sheets.value[active.value] ?? null)
+
+  const uploading = ref(false)
+  const uploadProgress = ref(0)
+  const uploadError = ref<string | null>(null)
+
+  /** The column being edited (its natural key), and the columns ticked for grouping. */
+  const selectedColumn = ref('')
+  const checkedColumns = ref<string[]>([])
+
+  /** Checks a file and, if it passes, uploads it and replaces the workspace with its sheets. */
+  async function uploadFile(file: File): Promise<boolean> {
+    uploadError.value = null
+    const check = await checkFile(file, maxUploadBytes.value)
+    if (!check.ok) {
+      uploadError.value = check.problem ?? 'This file cannot be uploaded.'
+      return false
+    }
+    uploading.value = true
+    uploadProgress.value = 0
+    try {
+      const rows = prefs.previewRows
+      const response = await api.value.upload(file, rows, (fraction) => (uploadProgress.value = fraction))
+      cancelAll()
+      upload.value = response.upload
+      skipped.value = response.skipped
+      sheets.value = response.datasets.map((overview) => sheetFromOverview(overview, rows))
+      active.value = 0
+      selectedColumn.value = ''
+      checkedColumns.value = []
+      if (response.allowance && account.value) account.value.allowance = response.allowance
+      return true
+    } catch (err) {
+      uploadError.value = toFailure(err, prefs.api).message
+      return false
+    } finally {
+      uploading.value = false
+    }
+  }
+
+  /** Forgets the uploaded file. Data already published stays on the API. */
+  function reset() {
+    cancelAll()
+    upload.value = null
+    skipped.value = []
+    sheets.value = []
+    active.value = 0
+    selectedColumn.value = ''
+    checkedColumns.value = []
+    uploadError.value = null
+  }
+
+  function selectSheet(index: number) {
+    active.value = index
+    selectedColumn.value = ''
+    checkedColumns.value = []
+  }
+
+  // ---- The live preview ----
+
+  function compile(target: SheetState): Compiled {
+    const fieldTypes = Object.fromEntries(target.fieldSpec.map((f) => [f.path, f.type]))
+    return compileDraft(target.draft, { customise: canCustomise.value, links: canLink.value, fieldTypes })
+  }
+
+  /** The mapping document for the sheet on show, as the widgets have it now. */
+  const compiled = computed<Compiled | null>(() => (sheet.value ? compile(sheet.value) : null))
+  const docJson = computed(() => (compiled.value ? previewKey(compiled.value.doc, prefs.previewRows) : ''))
+  /** The preview sizes on offer: the API's own list where it gives one. */
+  const previewSizes = computed(() => options.value?.preview_rows?.options ?? PREVIEW_SIZES)
+  /** Whether the settings or the preview size have changed since the preview on show was made. */
+  const stale = computed(() => !!sheet.value && docJson.value !== sheet.value.previewJson)
+
+  /** Timers and requests in flight, by dataset: kept out of the state, which is saved to the browser. */
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const requests = new Map<string, AbortController>()
+
+  function cancel(datasetId: string) {
+    clearTimeout(timers.get(datasetId))
+    timers.delete(datasetId)
+    requests.get(datasetId)?.abort()
+    requests.delete(datasetId)
+  }
+
+  function cancelAll() {
+    for (const id of [...timers.keys(), ...requests.keys()]) cancel(id)
+  }
+
+  function toProblems(failure: ApiFailure, fieldSources: string[]): SheetProblem[] {
+    return failure.errors.map((error) => {
+      const field = /^fields\[(\d+)\]/.exec(error.path)
+      return { ...error, column: field ? fieldSources[Number(field[1])] : undefined }
+    })
+  }
+
+  function applyOverview(target: SheetState, overview: SheetOverview) {
+    target.columns = overview.columns
+    target.patternSuggestions = overview.pattern_suggestions ?? []
+    target.rowCount = overview.row_count
+    target.headerRow = overview.header_row
+    target.dataStart = overview.data_start
+  }
+
+  /**
+   * Fetches the preview for a sheet with its settings as they stand. When the way the sheet
+   * is read has changed, the unmapped columns and rows are fetched first, since the column
+   * names themselves may have changed. A newer call cancels one still in flight.
+   */
+  async function refreshPreview(target: SheetState) {
+    cancel(target.datasetId)
+    const request = new AbortController()
+    requests.set(target.datasetId, request)
+    target.loading = true
+    let current = compile(target)
+    const rows = prefs.previewRows
+    try {
+      const sourceOnly: MappingDoc = { source: current.doc.source }
+      const sourceJson = previewKey(sourceOnly, rows)
+      let response = null
+      if (sourceJson !== target.sourceJson) {
+        response = await api.value.configure(target.datasetId, sourceOnly, true, rows, request.signal)
+        applyOverview(target, response.preview)
+        target.sourceRows = response.preview.rows
+        target.sourceJson = sourceJson
+        syncColumns(target.draft, response.preview.columns)
+        current = compile(target)
+      }
+      const json = previewKey(current.doc, rows)
+      if (current.problems.length) {
+        target.problems = current.problems.map((p) => ({ ...p, column: p.path.startsWith('column:') ? p.path.slice(7) : undefined }))
+        target.previewJson = json
+        target.previewError = null
+        return
+      }
+      if (!response || json !== sourceJson) response = await api.value.configure(target.datasetId, current.doc, true, rows, request.signal)
+      applyOverview(target, response.preview)
+      target.rows = response.preview.rows
+      target.fieldSpec = response.preview.field_spec
+      target.definition = response.definition
+      target.dataset = response.dataset
+      target.problems = []
+      target.previewError = null
+      target.previewJson = json
+    } catch (err) {
+      if (isCancelled(err)) return
+      const failure = toFailure(err, prefs.api)
+      target.problems = toProblems(failure, current.fieldSources)
+      target.previewError = failure.errors.length ? null : failure.status === 404 ? 'This upload is no longer on the API: it may have expired. Upload the file again.' : failure.message
+      // Marked as seen, so that the same settings are not sent again until they change.
+      target.previewJson = previewKey(current.doc, rows)
+    } finally {
+      if (requests.get(target.datasetId) === request) {
+        requests.delete(target.datasetId)
+        target.loading = false
+      }
+    }
+  }
+
+  /** Fetches the preview once the settings have been left alone for a moment. */
+  function schedulePreview(target: SheetState) {
+    clearTimeout(timers.get(target.datasetId))
+    timers.set(
+      target.datasetId,
+      setTimeout(() => void refreshPreview(target), PREVIEW_DELAY_MS),
+    )
+  }
+
+  // Every change to the mapping on show, and every change of sheet, lands here.
+  watch(
+    [docJson, () => sheet.value?.datasetId, () => prefs.autoPreview],
+    () => {
+      const target = sheet.value
+      if (!target || !stale.value) return
+      // The first preview of a sheet is not held back by the preference: there is nothing to show without it.
+      if (!target.previewJson) void refreshPreview(target)
+      else if (prefs.autoPreview) schedulePreview(target)
+    },
+    { immediate: true },
+  )
+
+  // ---- Publishing ----
+
+  /** Saves the mapping as a schema version and imports every row, which makes the endpoint live. */
+  async function publish(target: SheetState, mode?: ImportMode) {
+    const current = compile(target)
+    if (current.problems.length) return
+    cancel(target.datasetId)
+    target.publishing = true
+    target.publishError = null
+    try {
+      const configured = await api.value.configure(target.datasetId, current.doc, false, prefs.previewRows)
+      target.dataset = configured.dataset
+      target.definition = configured.definition
+      const imported = await api.value.importRows(target.datasetId, mode)
+      target.published = imported
+      target.dataset = imported.dataset
+      target.fieldSpec = imported.field_spec
+      target.publishedJson = JSON.stringify(current.doc)
+      target.problems = []
+    } catch (err) {
+      const failure = toFailure(err, prefs.api)
+      target.problems = toProblems(failure, current.fieldSources)
+      target.publishError = failure.message
+    } finally {
+      target.publishing = false
+    }
+  }
+
+  /** The address of a sheet's rows on the API: live once it has been published. */
+  function endpointUrl(target: SheetState): string {
+    return `${prefs.api}/datasets/${target.datasetId}`
+  }
+
+  // A different API has neither this upload nor, perhaps, the same plan.
+  watch(
+    () => prefs.api,
+    () => {
+      reset()
+      void loadAccount()
+    },
+  )
+
+  /** What is kept in the browser, so that a reload returns to the same file and mapping. */
+  const persisted = computed<Persisted>(() => ({
+    apiBase: prefs.api,
+    upload: upload.value,
+    skipped: skipped.value,
+    // Without the rows: a long preview would not fit in the browser's storage, and they are fetched again anyway.
+    sheets: sheets.value.map((s) => ({ ...s, sourceRows: [], rows: [] })),
+    active: active.value,
+  }))
+
+  return {
+    account,
+    accountError,
+    options,
+    canCustomise,
+    canLink,
+    maxUploadBytes,
+    loadAccount,
+    upload,
+    skipped,
+    sheets,
+    active,
+    sheet,
+    uploading,
+    uploadProgress,
+    uploadError,
+    selectedColumn,
+    checkedColumns,
+    uploadFile,
+    reset,
+    selectSheet,
+    compiled,
+    previewSizes,
+    stale,
+    refreshPreview,
+    publish,
+    endpointUrl,
+    persisted,
+  }
+})
+
+/** Saves the workspace to the browser a moment after each change. */
+export function installWorkspacePersistence(store: ReturnType<typeof useWorkspaceStore>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  watch(
+    () => store.persisted,
+    (state) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        try {
+          if (state.upload) localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+          else localStorage.removeItem(STORAGE_KEY)
+        } catch {
+          // localStorage unavailable or full: the workspace just won't survive a reload.
+        }
+      }, 500)
+    },
+    { deep: true },
+  )
+}
