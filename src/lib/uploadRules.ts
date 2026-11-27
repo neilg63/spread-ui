@@ -56,16 +56,37 @@ function startsWith(bytes: Uint8Array, signature: number[]): boolean {
   return signature.every((byte, i) => bytes[i] === byte)
 }
 
+/**
+ * What a file that is not the workbook its name claims really is, where that can be told.
+ * Some web services offer "Excel" downloads that are a web page or XML under an .xls name:
+ * Excel opens them with a warning, but they hold no workbook to read.
+ */
+function disguise(bytes: Uint8Array, ext: string): string | null {
+  if (bytes.includes(0)) return null
+  const text = new TextDecoder().decode(bytes).replace(/^\uFEFF/, '').trimStart().toLowerCase()
+  const elsewhere = 'If the site you got it from also offers CSV or a real Excel file, use that; otherwise open it in a spreadsheet program and save it as .ods or .xlsx.'
+  if (text.includes('urn:schemas-microsoft-com:office:spreadsheet') || (text.startsWith('<?xml') && text.includes('<workbook'))) {
+    return `This is an Excel 2003 XML file named .${ext}, which is not read here. ${elsewhere}`
+  }
+  if (/^<(!doctype html|html|head|body|table|meta)\b/.test(text) || (text.startsWith('<') && /<(html|table)\b/.test(text))) {
+    return `This is an HTML file (a web page) saved with a .${ext} name, not a workbook. ${elsewhere}`
+  }
+  if (text.startsWith('<?xml')) return `This is an XML file named .${ext}, not a workbook. ${elsewhere}`
+  return null
+}
+
 /** Null when the bytes fit the container, otherwise what is wrong with them. */
 function containerProblem(bytes: Uint8Array, rule: FormatRule): string | null {
   switch (rule.container) {
     case 'zip':
-      return startsWith(bytes, ZIP) ? null : `This does not look like a real .${rule.ext} file (${rule.label}): it may be damaged, or another format renamed.`
+      return startsWith(bytes, ZIP) ? null : (disguise(bytes, rule.ext) ?? `This does not look like a real .${rule.ext} file (${rule.label}): it may be damaged, or another format renamed.`)
     case 'ole':
       // Files saved as .xls are sometimes really xlsx, which the API reads all the same.
-      return startsWith(bytes, OLE) || startsWith(bytes, ZIP) ? null : `This does not look like a real .xls file: it may be damaged, or another format renamed.`
+      return startsWith(bytes, OLE) || startsWith(bytes, ZIP) ? null : (disguise(bytes, rule.ext) ?? `This does not look like a real .xls file: it may be damaged, or another format renamed.`)
     case 'text': {
       if (startsWith(bytes, ZIP) || startsWith(bytes, OLE)) return `This is a spreadsheet workbook, not delimited text: rename it with its real extension (.xlsx, .xls or .ods).`
+      const really = disguise(bytes, rule.ext)
+      if (really) return really.replace('not a workbook', 'not delimited text')
       // UTF-16 text is full of zero bytes; the API reads UTF-8.
       if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) return 'This text file is UTF-16 encoded: save it as UTF-8 first.'
       if (bytes.includes(0)) return `This does not look like a text file: .${rule.ext} files must be plain delimited text.`
