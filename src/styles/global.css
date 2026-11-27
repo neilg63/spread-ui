@@ -13,6 +13,8 @@
  *                  .app-theme-switch, .app-theme-switch-button (.is-dark shows a sun, .is-light a moon),
  *                  .app-main (the page area; its side padding widens above 1600px)
  *                  .app-footer, .app-footer-link (below the page)
+ *                  .app-sign-in, .app-sign-out (navbar links), .app-account, -picture, -name,
+ *                  .app-sign-in-error (a failed sign-in, above the page)
  *   Privacy        .privacy-policy, .privacy-updated
  *   Every view     .view-page, .view-<route>, .view-title, .view-subtitle, .view-form
  *   Upload         .upload-panel, .upload-dropzone (.is-hovered while a file is dragged over it,
@@ -1452,4 +1454,46 @@
 .privacy-updated {
   font-size: 0.85rem;
   color: var(--sui-text-muted);
+}
+
+/* ---- Signing in ---- */
+
+.app-sign-in {
+  border: 1px solid var(--sui-accent);
+  color: var(--sui-accent);
+}
+
+button.app-sign-out {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.app-account {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-left: 0.5rem;
+  color: var(--sui-menu-text);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.app-account-picture {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
+
+.app-account-name {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 720px) {
+  .app-account-name {
+    display: none;
+  }
 }

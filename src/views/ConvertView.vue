@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, ref } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { signInLinks } from '../lib/signIn'
 import ColumnEditor from '../components/ColumnEditor.vue'
 import EndpointPanel from '../components/EndpointPanel.vue'
 import FilterBuilder from '../components/FilterBuilder.vue'
@@ -12,6 +13,9 @@ import UploadDropzone from '../components/UploadDropzone.vue'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const store = useWorkspaceStore()
+const route = useRoute()
+/** Ways for a guest to sign in, where the API offers any. */
+const signIn = computed(() => (store.account?.account === 'guest' ? signInLinks(store.account.login, route.fullPath) : []))
 
 /** The settings tab on show: 0 column, 1 groups, 2 sheet, 3 filter. */
 const tab = ref(0)
@@ -40,7 +44,12 @@ function editColumn(source: string) {
     </ol>
 
     <template v-if="store.sheet">
-      <b-notification v-if="!store.canCustomise" class="convert-locked" type="is-info" :closable="false">
+      <b-notification v-if="!store.canCustomise && signIn.length" class="convert-locked" type="is-info" :closable="false">
+        Without an account you can change how the sheet is read, preview it and publish it. To rename, cast and group columns,
+        <template v-for="(link, i) in signIn" :key="link.provider">{{ i ? ' or ' : '' }}<a :href="link.href">sign in with {{ link.name }}</a></template>.
+        What you have uploaded comes with you.
+      </b-notification>
+      <b-notification v-else-if="!store.canCustomise" class="convert-locked" type="is-info" :closable="false">
         This API only lets your account ({{ store.account?.allowance.plan }}) change how the sheet is read. Renaming, casting and grouping columns need the
         <code>custom_schema</code> feature on the plan.
       </b-notification>

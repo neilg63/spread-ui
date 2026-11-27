@@ -58,6 +58,7 @@ export function createApi(baseURL: string) {
 
   return {
     account: () => call<AccountInfo>(() => http.get('/auth/me')),
+    signOut: () => call<unknown>(() => http.post('/auth/logout')),
     mappingOptions: () => call<MappingOptions>(() => http.get('/mapping/options')),
 
     /** Sends the file as multipart form data; `onProgress` gets the fraction sent, 0 to 1. `rows` is the preview size. */

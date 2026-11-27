@@ -238,9 +238,11 @@ export interface AccountInfo {
   /** `guest`, `registered`, `service`, or `token` when acting through an access token. */
   account: string
   user_ref: string
-  profile: unknown
+  /** Who signed in, for a registered account. */
+  profile: { provider: string; email: string | null; name: string | null; avatar_uri: string | null } | null
   allowance: Allowance
-  login: string[]
+  /** The ways to sign in this API offers: none when no provider is set up, or outside demo mode. */
+  login: { provider: string; url: string }[]
   max_upload_bytes: number
 }
 

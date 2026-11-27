@@ -138,6 +138,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** The largest file accepted: this app's own limit, or the API's for this caller when that is lower. */
   const maxUploadBytes = computed(() => Math.min(DEFAULT_MAX_BYTES, account.value?.max_upload_bytes ?? Number.POSITIVE_INFINITY))
 
+  /** Ends the session and goes back to being a guest. What was uploaded stays with the account. */
+  async function signOut() {
+    try {
+      await api.value.signOut()
+    } catch (err) {
+      accountError.value = toFailure(err, prefs.api).message
+      return
+    }
+    await loadAccount()
+  }
+
   async function loadAccount() {
     accountError.value = null
     try {
@@ -398,6 +409,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     canLink,
     maxUploadBytes,
     loadAccount,
+    signOut,
     upload,
     skipped,
     sheets,
