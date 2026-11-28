@@ -31,6 +31,8 @@ const oldestFirst = ref(false)
 const everything = ref(false)
 const loading = ref(false)
 const problem = ref<string | null>(null)
+/** How many datasets are left out of an empty list: unpublished, replaced or expired ones. */
+const hidden = ref(0)
 
 let request = 0
 async function load() {
@@ -49,6 +51,12 @@ async function load() {
     if (mine !== request) return
     datasets.value = list.datasets
     total.value = list.total
+    hidden.value = 0
+    // nothing imported: say how many others there are, since they are a switch away
+    if (!everything.value && !list.total) {
+      const all = await store.api.datasets({ limit: 1 })
+      if (mine === request) hidden.value = all.total
+    }
   } catch (err) {
     if (mine === request) problem.value = toFailure(err, prefs.api).message
   } finally {
@@ -149,7 +157,7 @@ const summary = computed(() => {
 
     <template v-else>
       <header class="datasets-toolbar">
-        <span class="datasets-summary">{{ summary || (loading ? 'Loading…' : 'No datasets') }}</span>
+        <span class="datasets-summary">{{ summary || (loading ? 'Loading…' : hidden ? `No published datasets · ${hidden} not shown` : 'No datasets') }}</span>
         <b-switch v-model="everything" size="is-small">Show unpublished, replaced and expired ones too</b-switch>
         <b-button class="datasets-refresh" size="is-small" icon-left="refresh" :loading="loading" @click="load">Refresh</b-button>
       </header>
@@ -159,9 +167,14 @@ const summary = computed(() => {
 
       <p v-if="!loading && !problem && !datasets.length" class="datasets-empty">
         <span class="icon"><i class="mdi mdi-database-off-outline" /></span>
-        <template v-if="everything">Nothing has been uploaded from this account yet.</template>
-        <template v-else>Nothing has been imported from this account yet.</template>
-        <RouterLink to="/">Convert a spreadsheet</RouterLink> and publish it, and it is listed here.
+        <template v-if="hidden">
+          No published datasets, but <strong>{{ hidden === 1 ? '1 other' : `${hidden} others` }}</strong> not shown: uploads that were never published, and imports since replaced or expired.
+          <b-button class="datasets-show-hidden" size="is-small" icon-left="eye-outline" @click="everything = true">Show {{ hidden === 1 ? 'it' : 'them' }}</b-button>
+        </template>
+        <template v-else>
+          {{ everything ? 'Nothing has been uploaded from this account yet.' : 'Nothing has been imported from this account yet.' }}
+          <RouterLink to="/">Convert a spreadsheet</RouterLink> and publish it, and it is listed here.
+        </template>
       </p>
 
       <div v-if="datasets.length" class="datasets-scroll">

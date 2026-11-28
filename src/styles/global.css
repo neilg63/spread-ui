@@ -1714,7 +1714,7 @@ button.app-sign-out {
   color: var(--sui-accent);
 }
 
-.datasets-endpoint {
+.datasets-endpoint a {
   white-space: nowrap;
 }
 
@@ -1726,8 +1726,16 @@ button.app-sign-out {
   margin-top: 0.9rem;
 }
 
+/* Names run long, and often without a space to break at: they wrap anywhere, within a
+   share of the table, so that the columns after them stay in view. */
+.datasets-name,
+.datasets-file {
+  max-width: 22rem;
+  overflow-wrap: anywhere;
+}
+
 .datasets-filename {
-  white-space: nowrap;
+  display: block;
 }
 
 .datasets-filename.is-gone {
@@ -1735,9 +1743,13 @@ button.app-sign-out {
   text-decoration: line-through;
 }
 
+/* The buttons go onto further lines before the table grows wider than its box. */
 .datasets-actions {
   text-align: right;
-  white-space: nowrap;
+}
+
+.datasets-actions .b-tooltip {
+  margin: 0.15rem 0;
 }
 
 /* ---- A file meant for a dataset already there ---- */
@@ -1810,4 +1822,9 @@ button.app-sign-out {
 
 .upload-url-note strong {
   color: inherit;
+}
+
+.datasets-show-hidden.button {
+  margin-left: 0.5rem;
+  vertical-align: baseline;
 }
