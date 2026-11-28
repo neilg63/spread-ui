@@ -12,6 +12,8 @@ const router = useRouter()
 
 const signIn = computed(() => (workspace.account?.account === 'guest' ? signInLinks(workspace.account.login, route.fullPath) : []))
 const profile = computed(() => workspace.account?.profile ?? null)
+/** An account with a history of its own: anything but a guest. */
+const signedIn = computed(() => !!workspace.account && workspace.account.account !== 'guest')
 const signedInAs = computed(() => profile.value?.name || profile.value?.email || 'Signed in')
 
 /** The API sends a failed sign-in back with `login_error` in the address: say so once, then tidy the address. */
@@ -38,6 +40,7 @@ onMounted(async () => {
     </div>
     <div class="app-navbar-links">
       <RouterLink class="app-navbar-link" to="/"><span class="icon"><i class="mdi mdi-file-upload-outline" /></span><span>Convert</span></RouterLink>
+      <RouterLink v-if="signedIn" class="app-navbar-link" to="/datasets"><span class="icon"><i class="mdi mdi-database-outline" /></span><span>Datasets</span></RouterLink>
       <RouterLink class="app-navbar-link" to="/settings"><span class="icon"><i class="mdi mdi-cog-outline" /></span><span>Settings</span></RouterLink>
       <a v-for="link in signIn" :key="link.provider" class="app-navbar-link app-sign-in" :href="link.href" :aria-label="`Sign in with ${link.name}`">
         <span class="icon"><i class="mdi" :class="link.icon" /></span><span>Sign in{{ signIn.length > 1 ? ` with ${link.name}` : '' }}</span>

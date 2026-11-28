@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import CastFields from './CastFields.vue'
 import { addGroup, columnPlacement, GROUP_KINDS, guessSeparator, LIST_ITEM_FORMATS, LIST_SEPARATORS, nameField, newColumn, pathProblem, rulePlacements, setGroup, setSplit, usesDecimalComma, type GroupKind } from '../lib/mapping'
 import { DATE_MODES } from '../lib/mapping'
 import { useWorkspaceStore } from '../stores/workspace'
 
 /**
- * Every setting of the column whose heading was clicked: whether it is output at all, the
- * name or path it is output under, the group it belongs to, how its cells are read, its
- * default, and what the published endpoint may do with it.
+ * Every setting of the column whose heading was clicked: the name or path it is output
+ * under, in the box at the top and nowhere else, whether it is output at all, the group it belongs to, how its cells are read, its
+ * default, and what the published endpoint may do with it. It is shown in an overlay
+ * below the heading, by the sheet table.
  */
-const emit = defineEmits<{ groups: [] }>()
+const emit = defineEmits<{ groups: []; close: [] }>()
 const store = useWorkspaceStore()
 const sheet = computed(() => store.sheet!)
 const draft = computed(() => sheet.value.draft)
@@ -54,6 +55,35 @@ function leaveName() {
 const outputNameError = computed(() => (storedName.value ? pathProblem(storedName.value, titleField.value === 'path') : null))
 const renamed = computed(() => !!storedName.value)
 
+/** The name box, which takes the keyboard as the settings open: renaming is the commonest change. */
+const nameBox = ref<HTMLInputElement | null>(null)
+onMounted(async () => {
+  await nextTick()
+  // not from under a rename already going on in the heading itself
+  if (document.activeElement?.classList.contains('sheet-column-rename')) return
+  nameBox.value?.focus({ preventScroll: true })
+  nameBox.value?.select()
+})
+
+/**
+ * The line this column gives in a row of the output, with the name as typed and a value
+ * from the sheet: what the rename looks like before the preview catches up.
+ */
+const outputLine = computed(() => {
+  if (!column.value || !info.value || column.value.exclude) return null
+  const name = nameText.value.trim() || column.value.source
+  const sample = info.value.samples[0]
+  const value = sample === undefined ? '…' : JSON.stringify(sample)
+  if (group.value?.kind === 'object') return { key: `${group.value.path}.${name}`, value }
+  return { key: name, value }
+})
+/** What the name may hold, for the line under it. */
+const nameHint = computed(() => {
+  if (outputNameError.value) return outputNameError.value
+  if (titleField.value === 'path') return 'Dots nest it (size.width); a trailing [] adds it to a list (tags[]).'
+  return ''
+})
+
 /**
  * Whether the column holds dates or times as the spreadsheet stores them: detected as a
  * date or date-time, or showing times of day, which come through as text like 10:17:00.
@@ -65,7 +95,6 @@ const holdsDates = computed(() => {
   return samples.length > 0 && samples.every((s) => typeof s === 'string' && /^\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s))
 })
 
-const pathError = computed(() => (column.value?.path.trim() ? pathProblem(column.value.path) : null))
 const keyError = computed(() => (column.value ? (columnPlacement(column.value, draft.value.groups).problem ?? null) : null))
 
 /** The group select's value while a pattern rule places the column. */
@@ -164,6 +193,7 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
         <h3 class="column-editor-title">
           <input
             v-if="titleField"
+            ref="nameBox"
             :value="nameText"
             class="column-editor-name"
             @input="typeName(($event.target as HTMLInputElement).value)"
@@ -171,10 +201,11 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
             :class="{ 'is-invalid': !!outputNameError }"
             type="text"
             spellcheck="false"
-            :placeholder="info.key"
+            :placeholder="rule && !rule.exclude ? rule.path : info.key"
+            :disabled="!!column.rawKey.trim()"
             :aria-label="`Output name for ${info.key}`"
             :aria-invalid="!!outputNameError"
-            :title="outputNameError ?? 'The name this column has in the output'"
+            title="The name this column has in the output"
           />
           <template v-else>{{ info.key }}</template>
         </h3>
@@ -182,7 +213,12 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
           <b-button icon-left="chevron-left" aria-label="Previous column" :disabled="position <= 0" @click="step(-1)" />
           <b-button icon-left="chevron-right" aria-label="Next column" :disabled="position >= sheet.columns.length - 1" @click="step(1)" />
         </span>
+        <b-button class="column-editor-close" size="is-small" icon-left="close" aria-label="Close the column's settings" @click="emit('close')" />
       </header>
+      <p v-if="titleField && (outputLine || nameHint)" class="column-editor-output" :class="{ 'is-invalid': !!outputNameError }">
+        <code v-if="outputLine && !outputNameError" class="column-editor-line">"{{ outputLine.key }}": {{ outputLine.value }}</code>
+        <span v-if="nameHint" class="column-editor-name-hint">{{ nameHint }}</span>
+      </p>
       <p class="column-editor-samples">
         <template v-if="renamed">Column <strong>{{ info.key }}</strong> · </template>Detected as <strong>{{ info.type }}</strong>
         <template v-if="info.samples.length"> · {{ info.samples.map((s) => JSON.stringify(s)).join(', ') }}</template>
@@ -219,22 +255,11 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
           </b-field>
         </b-field>
 
-        <b-field
-          v-if="!group"
-          label="Output name"
-          :type="pathError ? 'is-danger' : undefined"
-          :message="pathError ?? 'Dots nest it (size.width); a trailing [] adds it to a list (tags[]).'"
-        >
-          <b-input v-model="column.path" size="is-small" :placeholder="rule && !rule.exclude ? rule.path : column.source" spellcheck="false" :disabled="!!column.rawKey.trim()" />
-        </b-field>
-        <b-field v-else-if="group.kind === 'object'" label="Key in the group" :message="`Output as ${group.path}.${column.leaf.trim() || column.source}`">
-          <b-input v-model="column.leaf" size="is-small" :placeholder="column.source" spellcheck="false" />
-        </b-field>
-        <b-field v-else-if="group.kind === 'records'" class="column-editor-record" grouped>
+        <b-field v-if="group?.kind === 'records'" class="column-editor-record" grouped>
           <b-field :label="`This item's ${group.keyField || 'key'}`" expanded><b-input v-model="column.itemId" size="is-small" :placeholder="column.source" spellcheck="false" /></b-field>
           <b-field label="Value goes in" expanded><b-input v-model="column.leaf" size="is-small" placeholder="value" spellcheck="false" /></b-field>
         </b-field>
-        <p v-else class="column-editor-note">Its value is added to the list <code>{{ group.path }}</code>.</p>
+        <p v-else-if="group && group.kind !== 'object'" class="column-editor-note">Its value is added to the list <code>{{ group.path }}</code>.</p>
 
         <div class="column-editor-split" :class="{ 'is-on': split }">
           <b-switch v-model="split" size="is-small">Split each cell into a list</b-switch>

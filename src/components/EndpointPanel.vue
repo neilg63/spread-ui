@@ -16,10 +16,23 @@ const published = computed(() => sheet.value.published)
 const changed = computed(() => !!published.value && JSON.stringify(store.compiled?.doc) !== sheet.value.publishedJson)
 /** False once the API has deleted the source file: nothing more can be read from it. */
 const sourceGone = computed(() => sheet.value.dataset?.source_available === false)
-const blocked = computed(() => sheet.value.problems.length > 0 || !!store.compiled?.problems.length || sourceGone.value)
+/** Added to a dataset whose key this sheet cannot supply: its rows could not be told apart from those there. */
+const keyless = computed(() => !!sheet.value.compatibility?.joins && sheet.value.compatibility.key_missing.length > 0)
+const blocked = computed(() => sheet.value.problems.length > 0 || !!store.compiled?.problems.length || sourceGone.value || (keyless.value && mode.value !== 'replace'))
 
 const hasKey = computed(() => store.canLink && sheet.value.draft.primaryKey.length > 0)
+/** The dataset this sheet's rows are added to, when it was uploaded into one. */
+const joins = computed(() => (sheet.value.compatibility?.joins ? sheet.value.compatibility.with : null))
+/** What the user chose; empty for the usual way, which `importMode` works out. */
 const mode = ref<ImportMode | ''>('')
+/** How the rows go in: as chosen, else added to the dataset they were uploaded into, by key where there is one. */
+const importMode = computed<ImportMode | undefined>(() => {
+  if (mode.value === 'append' && hasKey.value) return 'upsert'
+  if (mode.value === 'upsert' && !hasKey.value) return joins.value ? 'append' : undefined
+  if (mode.value) return mode.value
+  if (joins.value) return hasKey.value ? 'upsert' : 'append'
+  return undefined
+})
 
 const maxRows = computed(() => store.account?.allowance.max_rows ?? null)
 const overLimit = computed(() => maxRows.value !== null && sheet.value.rowCount > maxRows.value)
@@ -55,14 +68,20 @@ async function copy() {
         <span class="icon"><i class="mdi" :class="published ? 'mdi-api' : 'mdi-api-off'" /></span>
         {{ published ? 'Endpoint is live' : 'Publish as an API endpoint' }}
       </h3>
-      <b-field v-if="hasKey" class="endpoint-mode">
+      <b-field v-if="joins" class="endpoint-mode">
+        <b-select v-model="mode" size="is-small" aria-label="How rows are imported">
+          <option value="">{{ hasKey ? 'Update rows that match the key, add the rest' : 'Add these rows after those already there' }}</option>
+          <option value="replace">Replace all the rows already there</option>
+        </b-select>
+      </b-field>
+      <b-field v-else-if="hasKey" class="endpoint-mode">
         <b-select v-model="mode" size="is-small" aria-label="How rows are imported">
           <option value="">Update by primary key when there is earlier data</option>
           <option value="upsert">Update rows by primary key, keep the rest</option>
           <option value="replace">Replace all rows</option>
         </b-select>
       </b-field>
-      <b-button class="endpoint-publish" type="is-primary" :icon-left="published ? 'refresh' : 'rocket-launch-outline'" :loading="sheet.publishing" :disabled="blocked || (!!published && !changed)" @click="store.publish(sheet, mode || undefined)">
+      <b-button class="endpoint-publish" type="is-primary" :icon-left="published ? 'refresh' : 'rocket-launch-outline'" :loading="sheet.publishing" :disabled="blocked || (!!published && !changed)" @click="store.publish(sheet, importMode)">
         {{ published ? (changed ? 'Publish changes' : 'Published') : 'Publish' }}
       </b-button>
     </header>
@@ -71,10 +90,10 @@ async function copy() {
 
     <p v-if="!published" class="endpoint-blurb">
       Publishing saves this mapping and imports {{ overLimit ? `the first ${maxRows!.toLocaleString()} of ${sheet.rowCount.toLocaleString()}` : `all ${sheet.rowCount.toLocaleString()}` }}
-      {{ sheet.rowCount === 1 ? 'row' : 'rows' }}. They will be served from:
+      {{ sheet.rowCount === 1 ? 'row' : 'rows' }}<template v-if="joins">{{ importMode === 'replace' ? ', in place of the rows of' : ', added to' }} <strong>{{ joins.name }}</strong></template>. They will be served from:
     </p>
     <p v-else class="endpoint-blurb">
-      <strong>{{ published.num_rows.toLocaleString() }}</strong> {{ published.num_rows === 1 ? 'row' : 'rows' }} imported in {{ published.duration_ms }} ms<template v-if="published.truncated"> (the first {{ published.row_limit?.toLocaleString() }} of {{ sheet.rowCount.toLocaleString() }}: the most {{ maxRows !== null && published.row_limit === maxRows ? 'your plan allows' : 'this import was set to take' }})</template><template v-if="published.rows_retained">, {{ published.rows_retained.toLocaleString() }} kept from before</template><template v-if="published.num_invalid">,
+      <strong>{{ published.num_rows.toLocaleString() }}</strong> {{ published.num_rows === 1 ? 'row' : 'rows' }} imported<template v-if="published.duration_ms"> in {{ published.duration_ms }} ms</template><template v-if="published.truncated"> (the first {{ published.row_limit?.toLocaleString() }} of {{ sheet.rowCount.toLocaleString() }}: the most {{ maxRows !== null && published.row_limit === maxRows ? 'your plan allows' : 'this import was set to take' }})</template><template v-if="published.rows_retained">, {{ published.rows_retained.toLocaleString() }} kept from before</template><template v-if="published.num_invalid">,
         <strong class="endpoint-invalid">{{ published.num_invalid.toLocaleString() }} flagged invalid</strong> (add <code>?include_invalid=true</code> to see them)</template>.
       <template v-if="changed"> The mapping has changed since: publish again to update the endpoint.</template>
     </p>
@@ -91,6 +110,7 @@ async function copy() {
       </li>
     </ul>
     <p v-if="published" class="endpoint-note">Also: <code>?q=</code> searches fields marked searchable, <code>?page=</code> and <code>?start=</code> page through the rows.</p>
+    <p v-if="keyless && mode !== 'replace'" class="endpoint-note is-warning">This sheet lacks part of the dataset's primary key ({{ sheet.compatibility?.key_missing.join(', ') }}), so its rows cannot be added. Choose another worksheet or file, or replace the rows already there.</p>
     <p v-if="sourceGone" class="endpoint-note is-warning">The API has deleted the source file, so this mapping can no longer be changed. Upload the file again to publish a new version.</p>
   </section>
 </template>

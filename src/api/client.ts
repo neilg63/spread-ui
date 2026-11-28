@@ -1,5 +1,5 @@
 import axios, { type AxiosProgressEvent } from 'axios'
-import type { AccountInfo, ConfigureResponse, ImportMode, ImportResponse, MappingDoc, MappingError, MappingOptions, UploadResponse } from './types'
+import type { AccountInfo, ConfigureResponse, DatasetList, DatasetSummary, SheetOverview, ImportMode, ImportResponse, MappingDoc, MappingError, MappingOptions, UploadResponse } from './types'
 
 /** An API failure: the message to show, plus the mapping problems when the API listed any. */
 export class ApiFailure extends Error {
@@ -61,17 +61,37 @@ export function createApi(baseURL: string) {
     signOut: () => call<unknown>(() => http.post('/auth/logout')),
     mappingOptions: () => call<MappingOptions>(() => http.get('/mapping/options')),
 
-    /** Sends the file as multipart form data; `onProgress` gets the fraction sent, 0 to 1. `rows` is the preview size. */
-    upload(file: File, rows: number, onProgress?: (fraction: number) => void) {
+    /** The account's datasets: newest first unless `sort` is `created_at`; `status` is one or several with commas between. */
+    datasets: (params: { page?: number; limit?: number; sort?: 'created_at' | '-created_at'; status?: string }) =>
+      call<DatasetList>(() => http.get('/datasets', { params })),
+
+    /** A dataset re-read from its source file with the mapping saved for it; fails once the file is gone. */
+    datasetPreview(datasetId: string, rows: number) {
+      return call<{ dataset: DatasetSummary; preview: SheetOverview }>(() => http.get(`/datasets/${encodeURIComponent(datasetId)}/preview`, { params: { rows }, timeout: 120_000 }))
+    },
+
+    /**
+     * Sends the file as multipart form data; `onProgress` gets the fraction sent, 0 to 1. `rows` is the preview size.
+     * With a `target`, the file is added to that dataset (`into`) or starts from its settings (`like`).
+     */
+    upload(file: File, rows: number, onProgress?: (fraction: number) => void, target?: { mode: 'into' | 'like'; id: string }) {
       const form = new FormData()
       form.append('file', file, file.name)
       return call<UploadResponse>(() =>
         http.post('/datasets/upload', form, {
           timeout: 120_000,
-          params: { rows },
+          params: target ? { rows, [target.mode]: target.id } : { rows },
           onUploadProgress: (event: AxiosProgressEvent) => onProgress?.(event.total ? event.loaded / event.total : 0),
         }),
       )
+    },
+
+    /**
+     * Has the API download the file at `url` in place of an upload: a direct link to a spreadsheet, or a public
+     * share link to a web spreadsheet. `target` is as for `upload`.
+     */
+    uploadUrl(url: string, rows: number, target?: { mode: 'into' | 'like'; id: string }) {
+      return call<UploadResponse>(() => http.post('/datasets/upload', { url }, { timeout: 150_000, params: target ? { rows, [target.mode]: target.id } : { rows } }))
     },
 
     /** Validates a mapping and returns a preview of `rows` rows; saved as a schema version unless `dryRun`. */

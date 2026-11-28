@@ -39,6 +39,8 @@ export interface CastDraft {
   kind: CastKind
   /** Decimal places for `number` (1 to 8), or null to keep every digit. */
   precision: number | null
+  /** `integer`: round to the nearest whole number, where otherwise the decimals are cut off. */
+  round: boolean
   booleanMode: BooleanMode
   trueWord: string
   falseWord: string
@@ -80,6 +82,7 @@ export const LIST_ITEM_FORMATS: { value: string; label: string }[] = [
   { value: 'auto', label: 'Automatic' },
   { value: 'text', label: 'Text' },
   { value: 'int', label: 'Whole numbers' },
+  { value: 'd0', label: 'Whole numbers, rounded' },
   { value: 'float', label: 'Decimal numbers' },
   { value: 'd2', label: 'Decimals, 2 places' },
   { value: 'truthy', label: 'Yes / no' },
@@ -126,7 +129,7 @@ export function setSplit(cast: CastDraft, split: boolean, samples: unknown[] = [
 }
 
 export function newCast(): CastDraft {
-  return { kind: 'auto', precision: null, booleanMode: 'truthy', trueWord: '', falseWord: '', dateMode: 'date', listOf: 'auto', listSeparator: ',', raw: '' }
+  return { kind: 'auto', precision: null, round: false, booleanMode: 'truthy', trueWord: '', falseWord: '', dateMode: 'date', listOf: 'auto', listSeparator: ',', raw: '' }
 }
 
 /** The `type`, `format` and `precision` a cast stands for; empty for `auto`. */
@@ -137,7 +140,8 @@ export function castToMapping(cast: CastDraft): Pick<FieldMapping, 'type' | 'for
     case 'text':
       return { type: 'string' }
     case 'integer':
-      return { type: 'integer' }
+      // d0 is the library's "no decimal places": the nearest whole number, as an integer
+      return cast.round ? { type: 'integer', format: 'd0' } : { type: 'integer' }
     case 'number':
       return cast.precision ? { type: 'number', precision: cast.precision } : { type: 'number' }
     case 'boolean':
@@ -181,6 +185,7 @@ export function castFromMapping(type?: FieldType, format?: string, precision?: n
       if (LIST_ITEM_FORMATS.some((f) => f.value === item)) return { ...cast, kind: 'list', listOf: item, listSeparator: (list[2] ?? ',').replace(/^['"]|['"]$/g, '') || ',' }
     } else if (truthy) return { ...cast, kind: 'boolean', booleanMode: 'custom', trueWord: truthy[1]!.trim(), falseWord: truthy[2]!.trim() }
     else if (decimal) return { ...cast, kind: 'number', precision: Number(decimal[1]) }
+    else if (/^(?:d|dec|decimal)0$/.test(lower)) return { ...cast, kind: 'integer', round: true }
     else if (['b', 'bool', 'boolean'].includes(lower)) return { ...cast, kind: 'boolean', booleanMode: 'strict' }
     else if (['tr', 'truthy', 'true'].includes(lower)) return { ...cast, kind: 'boolean', booleanMode: 'truthy' }
     else if (['ds', 'datetimesimple'].includes(lower)) return { ...cast, kind: 'datetime', dateMode: 'simple' }
@@ -193,6 +198,7 @@ export function castFromMapping(type?: FieldType, format?: string, precision?: n
     case 'integer':
       return { ...cast, kind: 'integer' }
     case 'number':
+      if (precision === 0) return { ...cast, kind: 'integer', round: true }
       return { ...cast, kind: 'number', precision: precision ?? null }
     case 'boolean':
       return { ...cast, kind: 'boolean' }

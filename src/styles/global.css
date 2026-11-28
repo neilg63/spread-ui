@@ -16,15 +16,24 @@
  *                  .app-sign-in, .app-sign-out (navbar links), .app-account, -picture, -name,
  *                  .app-sign-in-error (a failed sign-in, above the page)
  *   Privacy        .privacy-policy, .privacy-updated
+ *   Datasets       .datasets-toolbar (-summary, -refresh), .datasets-empty, .datasets-problem,
+ *                  .datasets-scroll, .datasets-table (rows .is-muted unless imported), -name, -title,
+ *                  -file, -filename (.is-gone once the API has deleted it), -actions, -source, -number, -invalid, -error, -date, -sort, -endpoint, .datasets-pages
  *   Every view     .view-page, .view-<route>, .view-title, .view-subtitle, .view-form
- *   Upload         .upload-panel, .upload-dropzone (.is-hovered while a file is dragged over it,
+ *   Upload         .upload-url (-label, -field, -note: an address for the API to fetch from), .upload-panel, .upload-dropzone (.is-hovered while a file is dragged over it,
  *                  .is-busy while one is sent, .is-compact when it replaces a file), -input, -icon,
  *                  -title, -formats, -limit, -progress; .upload-summary (the bar naming the file
  *                  in use: -icon, -name, -meta, -actions); .upload-error
+ *   For a dataset  .upload-target (the dataset the next file adds to or borrows from), .convert-fit
+ *                  (.is-ok, .is-warning; -title, -notes: how the sheet compares with it)
  *   Convert        .convert-steps (what the page does, before a file is in), .convert-sheets (the
  *                  worksheet tabs), .convert-reused, .convert-locked, .convert-skipped,
- *                  .convert-workbench (settings beside output), .convert-settings, .convert-output
- *   Sheet table    .sheet-table-panel, .sheet-table-toolbar (-summary, -size (how many rows to preview),
+ *                  .convert-panes (the worksheet with .convert-pane-bar above it: .convert-pane-tabs, each opening a
+ *                  .convert-pane-overlay (.is-groups, .is-filter, .is-sheet; -header, -title) over it),
+ *                  .convert-output (the preview beside the endpoint)
+ *   Column editor  .column-editor-name (the one box to rename in), .column-editor-output (-line, the
+ *                  JSON the column gives; .column-editor-name-hint)
+ *   Sheet table    .column-overlay (a column's settings, under its heading), .sheet-table-panel, .sheet-table-toolbar (-summary, -size (how many rows to preview),
  *                  -hint, -group-actions, -group-label), .sheet-table-scroll, .sheet-table, .sheet-row-number,
  *                  th.sheet-column (.is-ruled when a pattern rule places it, .is-current, .is-excluded, .is-customised, .has-problem,
  *                  .is-grouped with .is-group-0 to .is-group-5 for the group's colour),
@@ -431,28 +440,70 @@
   color: var(--sui-text-muted);
 }
 
-.convert-workbench.columns {
-  margin-top: 0.5rem;
+/* Above the worksheet, tabs that each open settings in an overlay over it: the groups,
+   the filter, the sheet's own settings. The worksheet stays on show beneath. */
+/* The tabs, with the overlay hung from their lower edge. */
+.convert-pane-bar {
+  position: relative;
+  margin-bottom: 0.6rem;
 }
 
-/* The settings tabs' panels need no padding of their own beyond a little room at the top. */
-.convert-settings-tabs .tab-content {
-  padding: 0.9rem 0.1rem 0;
-}
-
-.convert-settings-tabs .tabs {
+.convert-pane-tabs.tabs {
   margin-bottom: 0;
 }
 
-/* The output stays in view while a long settings panel is scrolled. */
-@media (min-width: 1024px) {
-  .convert-output {
-    position: sticky;
-    top: calc(var(--sui-navbar-height) + 0.5rem);
-    align-self: flex-start;
-    max-height: calc(100vh - var(--sui-navbar-height) - 1rem);
-    overflow-y: auto;
-  }
+.convert-pane-tabs li.is-disabled a {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.convert-pane-tabs li.is-active a {
+  border-color: var(--sui-accent);
+  border-bottom-color: transparent;
+  color: var(--sui-accent);
+}
+
+.convert-pane-overlay {
+  position: absolute;
+  z-index: 25;
+  top: 100%;
+  left: 0;
+  width: min(100%, 34rem);
+  max-height: min(75vh, 44rem);
+  padding: 0.75rem 0.9rem 0.9rem;
+  overflow-y: auto;
+  border: 1px solid var(--sui-accent);
+  border-top-width: 2px;
+  border-radius: 0 0 6px 6px;
+  background: var(--sui-bg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+/* Groups and their pattern rules are wide: a rule has its columns beside where they go. */
+.convert-pane-overlay.is-groups {
+  width: min(100%, 52rem);
+}
+
+.convert-pane-overlay.is-filter {
+  width: min(100%, 42rem);
+}
+
+.convert-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.convert-pane-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--bulma-text-strong);
+}
+
+.convert-output.columns {
+  margin-top: 0.75rem;
 }
 
 /* ---- Sheet table ---- */
@@ -495,6 +546,31 @@
 .sheet-table-group-label {
   font-weight: 600;
   color: var(--sui-accent);
+}
+
+.sheet-table-panel {
+  position: relative;
+}
+
+/* A column's settings, hung from its heading: placed by SheetTable, which keeps its left
+   edge on the column's and its right edge within the last column. */
+.column-overlay {
+  position: absolute;
+  z-index: 20;
+  width: clamp(20em, 40%, 30em);
+  max-width: 100%;
+  max-height: min(75vh, 44rem);
+  padding: 0.75rem 0.85rem 0.85rem;
+  overflow-y: auto;
+  border: 1px solid var(--sui-accent);
+  border-top-width: 2px;
+  border-radius: 0 0 6px 6px;
+  background: var(--sui-bg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.column-editor-close.button {
+  flex: none;
 }
 
 .sheet-table-scroll {
@@ -814,26 +890,53 @@
   white-space: nowrap;
 }
 
+/* The box to rename the column in: plainly a box, since that is the commonest change. */
 .column-editor-name {
   width: 100%;
-  padding: 0.1rem 0.4rem;
-  border: 1px solid transparent;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--sui-border);
   border-radius: 4px;
-  background: transparent;
+  background: var(--sui-surface);
   color: var(--bulma-text-strong);
   font: inherit;
   text-overflow: ellipsis;
 }
 
-/* It reads as a title until pointed at or typed in. */
 .column-editor-name:hover {
-  border-color: var(--sui-border);
+  border-color: var(--sui-text-muted);
 }
 
 .column-editor-name:focus {
   border-color: var(--sui-accent);
   background: var(--sui-bg);
   outline: 2px solid var(--sui-accent-tint);
+}
+
+.column-editor-name:disabled {
+  opacity: 0.6;
+}
+
+/* Under the name: the line the column gives in a row, then what a name may hold. */
+.column-editor-output {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--sui-text-muted);
+}
+
+.column-editor-output.is-invalid .column-editor-name-hint {
+  color: var(--sui-danger);
+}
+
+.column-editor-line {
+  overflow: hidden;
+  padding: 0.15rem 0.4rem;
+  background: var(--sui-surface);
+  color: var(--sui-accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .column-editor-name.is-invalid {
@@ -1500,4 +1603,211 @@ button.app-sign-out {
   .app-account-name {
     display: none;
   }
+}
+
+/* ---- Datasets ---- */
+
+.datasets-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.datasets-summary {
+  font-weight: 600;
+}
+
+.datasets-refresh.button {
+  margin-left: auto;
+}
+
+.datasets-empty {
+  padding: 1.25rem 1rem;
+  border: 1px dashed var(--sui-border);
+  border-radius: 6px;
+  color: var(--sui-text-muted);
+  font-size: 0.95rem;
+}
+
+.datasets-empty .icon {
+  color: var(--sui-accent);
+  vertical-align: middle;
+}
+
+.datasets-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--sui-border);
+  border-radius: 6px;
+}
+
+.datasets-table.table {
+  margin: 0;
+  background: transparent;
+  font-size: 0.875rem;
+}
+
+.datasets-table thead th {
+  background: var(--sui-surface);
+  border-bottom: 1px solid var(--sui-border);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.datasets-table td,
+.datasets-table tbody th {
+  vertical-align: middle;
+}
+
+.datasets-table tr.is-muted {
+  color: var(--sui-text-muted);
+}
+
+.datasets-name {
+  font-weight: 400;
+}
+
+.datasets-title {
+  display: block;
+  font-weight: 600;
+  color: var(--bulma-text-strong);
+}
+
+.datasets-table tr.is-muted .datasets-title {
+  color: inherit;
+}
+
+.datasets-source {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--sui-text-muted);
+}
+
+.datasets-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.datasets-invalid,
+.datasets-error {
+  color: var(--sui-warning);
+}
+
+.datasets-date {
+  white-space: nowrap;
+}
+
+.datasets-sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.datasets-sort:hover {
+  color: var(--sui-accent);
+}
+
+.datasets-endpoint {
+  white-space: nowrap;
+}
+
+.datasets-endpoint a {
+  margin-right: 0.75rem;
+}
+
+.datasets-pages {
+  margin-top: 0.9rem;
+}
+
+.datasets-filename {
+  white-space: nowrap;
+}
+
+.datasets-filename.is-gone {
+  color: var(--sui-text-muted);
+  text-decoration: line-through;
+}
+
+.datasets-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---- A file meant for a dataset already there ---- */
+
+.upload-target,
+.convert-fit {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--sui-accent);
+  border-radius: 6px;
+  background: var(--sui-accent-tint);
+  font-size: 0.9rem;
+}
+
+.upload-target p,
+.convert-fit > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.upload-target .icon,
+.convert-fit .icon {
+  color: var(--sui-accent);
+}
+
+.convert-fit.is-warning {
+  border-color: var(--sui-warning);
+  background: transparent;
+}
+
+.convert-fit.is-warning .icon {
+  color: var(--sui-warning);
+}
+
+.convert-fit-notes {
+  margin: 0.3rem 0 0 1.1rem;
+  list-style: disc;
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.datasets-actions .b-tooltip + .b-tooltip {
+  margin-left: 0.35rem;
+}
+
+/* ---- Loading a file from a URL ---- */
+
+.upload-url {
+  margin-top: 0.6rem;
+}
+
+.upload-url-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.upload-url-field.field {
+  margin-bottom: 0.3rem;
+}
+
+.upload-url-note {
+  font-size: 0.8rem;
+  color: var(--sui-text-muted);
+}
+
+.upload-url-note strong {
+  color: inherit;
 }

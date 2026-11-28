@@ -8,7 +8,7 @@ export type FieldType = 'auto' | 'string' | 'integer' | 'number' | 'boolean' | '
 export type DateTimeStyle = 'full' | 'simple' | 'date' | 'time' | 'hm'
 export type ColumnNames = 'header' | 'header_numbered' | 'a1' | 'numbered'
 export type Unmapped = 'keep' | 'drop'
-export type ImportMode = 'replace' | 'upsert'
+export type ImportMode = 'replace' | 'upsert' | 'append'
 
 /** How the worksheet is read, before any column is mapped. */
 export interface SourceOptions {
@@ -161,7 +161,25 @@ export interface SheetOverview {
   field_spec: FieldSpec[]
   rows: Row[]
   collection?: { id: string; name: string; reused_mapping: boolean }
+  /** How the sheet compares with the dataset it was uploaded into, or whose settings it borrowed. */
+  compatibility?: Compatibility
   schema_version?: { id: string; version: number; status: string }
+}
+
+/** A worksheet read with another dataset's settings, compared with that dataset's output fields. */
+export interface Compatibility {
+  with: { id: string; name: string }
+  /** True for an upload into the dataset, whose rows it adds to; false when only its settings were borrowed. */
+  joins: boolean
+  compatible: boolean
+  /** Output fields the dataset has and this sheet does not. */
+  missing: string[]
+  /** Output fields this sheet has and the dataset does not. */
+  added: string[]
+  changed: { path: string; was: string; now: string }[]
+  primary_key: string[]
+  /** Fields of the primary key this sheet has no value for. */
+  key_missing: string[]
 }
 
 export interface Allowance {
@@ -197,12 +215,14 @@ export interface DatasetSummary {
   id: string
   name: string
   sheet: string | null
-  /** `mapping`, `importing`, `imported`, `superseded` or `failed`. */
+  /** `mapping`, `importing`, `imported`, `superseded`, `failed` or `expired`. */
   status: string
   collection: { id: string; name: string; current: string | null }
   /** Who may read the rows: `unlisted` (anyone with the id), `public` or `private`. */
   visibility: 'unlisted' | 'public' | 'private'
   schema_version: { id: string; version: number; status: string }
+  /** Which import of its collection this is, from 1. */
+  series?: number
   primary_key: string[]
   num_rows: number
   num_invalid: number
@@ -237,6 +257,13 @@ export interface ImportResponse {
   invalid_rows: unknown[]
   field_spec: FieldSpec[]
   duration_ms: number
+}
+
+export interface DatasetList {
+  total: number
+  start: number
+  limit: number
+  datasets: DatasetSummary[]
 }
 
 export interface AccountInfo {

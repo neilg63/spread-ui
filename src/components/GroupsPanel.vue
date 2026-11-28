@@ -53,7 +53,7 @@ function add(group: GroupDraft, source: string) {
 }
 
 function edit(source: string) {
-  store.selectedColumn = source
+  store.editColumn(source)
 }
 
 function addPattern(from?: PatternSuggestion) {

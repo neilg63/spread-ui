@@ -28,6 +28,13 @@ const dateExample = computed(() => DATE_MODES.find((m) => m.value === props.cast
       </b-select>
     </b-field>
 
+    <b-field v-if="cast.kind === 'integer'" class="cast-option" label="Decimals are" :message="cast.round ? '1.5 becomes 2, 1.499 becomes 1, -1.5 becomes -2.' : '1.999 becomes 1, -1.999 becomes -1.'">
+      <b-select v-model="cast.round" size="is-small" expanded>
+        <option :value="false">Cut off</option>
+        <option :value="true">Rounded to the nearest whole number</option>
+      </b-select>
+    </b-field>
+
     <b-field v-if="cast.kind === 'number'" class="cast-option" label="Decimal places" message="Leave empty to keep every digit.">
       <OptionalNumber v-model="cast.precision" :min="1" :max="8" placeholder="all" />
     </b-field>

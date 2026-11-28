@@ -75,7 +75,7 @@ function where(problem: { path: string; column?: string }): string {
     <b-notification v-if="sheet.previewError" class="json-preview-error" type="is-danger" :closable="false" role="alert">{{ sheet.previewError }}</b-notification>
     <ul v-if="problems.length" class="json-preview-problems" role="alert">
       <li v-for="(p, i) in problems" :key="i">
-        <a v-if="p.column" role="button" @click="store.selectedColumn = p.column">{{ where(p) }}</a><strong v-else>{{ where(p) }}</strong>: {{ p.message }}
+        <a v-if="p.column" role="button" @click="store.editColumn(p.column)">{{ where(p) }}</a><strong v-else>{{ where(p) }}</strong>: {{ p.message }}
       </li>
     </ul>
 

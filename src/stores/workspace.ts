@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiFailure, createApi, isCancelled, toFailure } from '../api/client'
-import type { AccountInfo, ColumnInfo, DatasetSummary, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SheetOverview, SkippedSheet, UploadInfo } from '../api/types'
+import type { AccountInfo, ColumnInfo, Compatibility, DatasetSummary, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SheetOverview, SkippedSheet, UploadInfo, UploadResponse } from '../api/types'
 import { compileDraft, draftFromMapping, syncColumns, type Compiled, type SheetDraft } from '../lib/mapping'
 import { checkFile, DEFAULT_MAX_BYTES } from '../lib/uploadRules'
 import { usePreferencesStore } from './preferences'
@@ -27,8 +27,12 @@ export interface SheetState {
   sheet: string | null
   sheetIndex: number
   collection: string
+  /** The collection's id: the address that follows its rows through later imports. Absent in a workspace saved before it was kept. */
+  collectionId?: string
   /** Whether the mapping came from an earlier upload of the same file and sheet. */
   reusedMapping: boolean
+  /** How the sheet compares with the dataset it adds to or borrowed its settings from, if it has one. */
+  compatibility?: Compatibility
   columns: ColumnInfo[]
   /** Pattern rules the column names suggest. Absent from a workspace saved before they existed. */
   patternSuggestions?: PatternSuggestion[]
@@ -97,7 +101,9 @@ function sheetFromOverview(overview: SheetOverview, rows: number): SheetState {
     sheet: overview.sheet,
     sheetIndex: overview.sheet_index,
     collection: overview.collection?.name ?? '',
-    reusedMapping: !!overview.collection?.reused_mapping || hasCustomisation(overview.mapping),
+    collectionId: overview.collection?.id,
+    reusedMapping: !overview.compatibility && (!!overview.collection?.reused_mapping || hasCustomisation(overview.mapping)),
+    compatibility: overview.compatibility,
     columns: overview.columns,
     patternSuggestions: overview.pattern_suggestions ?? [],
     sourceRows: overview.rows,
@@ -178,6 +184,33 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** The column being edited (its natural key), and the columns ticked for grouping. */
   const selectedColumn = ref('')
   const checkedColumns = ref<string[]>([])
+  /** Whether the selected column's settings are open, below its heading in the table. */
+  const editorOpen = ref(false)
+  watch(selectedColumn, (source) => {
+    if (!source) editorOpen.value = false
+  })
+
+  /** Opens a column's settings; asked for again on the column already open, closes them. */
+  function editColumn(source: string, toggle = false) {
+    if (toggle && editorOpen.value && selectedColumn.value === source) {
+      editorOpen.value = false
+      return
+    }
+    selectedColumn.value = source
+    editorOpen.value = !!source
+  }
+
+  /**
+   * The dataset the next upload is for: `into` adds the file's rows to it, `like` starts
+   * a new dataset from its settings. Set from the datasets list; cleared by the upload.
+   */
+  const target = ref<{ mode: 'into' | 'like'; dataset: DatasetSummary } | null>(null)
+
+  /** Clears the workspace for a file that goes with `dataset`. */
+  function aimUpload(mode: 'into' | 'like', dataset: DatasetSummary) {
+    reset()
+    target.value = { mode, dataset }
+  }
 
   /** Checks a file and, if it passes, uploads it and replaces the workspace with its sheets. */
   async function uploadFile(file: File): Promise<boolean> {
@@ -187,16 +220,40 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       uploadError.value = check.problem ?? 'This file cannot be uploaded.'
       return false
     }
+    return take((rows, aimed) => api.value.upload(file, rows, (fraction) => (uploadProgress.value = fraction), aimed))
+  }
+
+  /**
+   * Has the API fetch the file at a URL and replaces the workspace with its sheets: a
+   * direct link to a spreadsheet, or a public share link to a web spreadsheet.
+   */
+  async function uploadFromUrl(url: string): Promise<boolean> {
+    uploadError.value = null
+    const address = url.trim()
+    if (!/^https?:\/\/\S+$/i.test(address)) {
+      uploadError.value = 'Give the whole address, starting with https://.'
+      return false
+    }
+    return take((rows, aimed) => api.value.uploadUrl(address, rows, aimed))
+  }
+
+  /** Sends a file or a URL the way `send` does and makes what comes back the workspace. */
+  async function take(send: (rows: number, aimed?: { mode: 'into' | 'like'; id: string }) => Promise<UploadResponse>): Promise<boolean> {
     uploading.value = true
-    uploadProgress.value = 0
+    // no fraction to show until something reports one
+    uploadProgress.value = 1
     try {
       const rows = prefs.previewRows
-      const response = await api.value.upload(file, rows, (fraction) => (uploadProgress.value = fraction))
+      const aimed = target.value ? { mode: target.value.mode, id: target.value.dataset.id } : undefined
+      const response = await send(rows, aimed)
       cancelAll()
       upload.value = response.upload
       skipped.value = response.skipped
       sheets.value = response.datasets.map((overview) => sheetFromOverview(overview, rows))
-      active.value = 0
+      // the sheet that fits the dataset best comes first; the rest are a tab away
+      const fits = sheets.value.findIndex((s) => s.compatibility?.compatible)
+      active.value = Math.max(0, fits)
+      target.value = null
       selectedColumn.value = ''
       checkedColumns.value = []
       if (response.allowance && account.value) account.value.allowance = response.allowance
@@ -213,12 +270,57 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function reset() {
     cancelAll()
     upload.value = null
+    target.value = null
     skipped.value = []
     sheets.value = []
     active.value = 0
     selectedColumn.value = ''
     checkedColumns.value = []
     uploadError.value = null
+  }
+
+  /**
+   * Brings a dataset already on the API back as the file being worked on, with the
+   * settings saved for it, so that they can be changed and published again. Only while
+   * the API still has the source file. Returns what went wrong, if anything did.
+   */
+  async function openDataset(datasetId: string): Promise<string | null> {
+    try {
+      const rows = prefs.previewRows
+      const { dataset, preview } = await api.value.datasetPreview(datasetId, rows)
+      const opened = sheetFromOverview(preview, rows)
+      opened.collection = dataset.collection.name
+      opened.collectionId = dataset.collection.id
+      // its own settings, not ones carried over from an earlier upload of the same sheet
+      opened.reusedMapping = false
+      opened.dataset = dataset
+      if (dataset.status === 'imported') {
+        // as publishing leaves it, so that the endpoint shows as live and unchanged
+        opened.published = {
+          dataset,
+          mode: 'replace',
+          rows_imported: dataset.num_rows,
+          rows_retained: 0,
+          num_rows: dataset.num_rows,
+          num_invalid: dataset.num_invalid,
+          invalid_rows: [],
+          field_spec: preview.field_spec,
+          duration_ms: 0,
+        }
+        opened.publishedJson = JSON.stringify(compile(opened).doc)
+      }
+      cancelAll()
+      upload.value = { id: '', filename: dataset.filename ?? dataset.name, size: 0, source_kind: '', sheets: dataset.sheet ? [dataset.sheet] : [] }
+      skipped.value = []
+      sheets.value = [opened]
+      active.value = 0
+      selectedColumn.value = ''
+      checkedColumns.value = []
+      uploadError.value = null
+      return null
+    } catch (err) {
+      return toFailure(err, prefs.api).message
+    }
   }
 
   function selectSheet(index: number) {
@@ -379,7 +481,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** The address of a sheet's rows on the API: live once it has been published. */
   function endpointUrl(target: SheetState): string {
-    return `${prefs.api}/datasets/${target.datasetId}`
+    // by its collection, so that the address stays the same when rows are added later
+    return `${prefs.api}/datasets/${target.collectionId ?? target.dataset?.collection.id ?? target.datasetId}`
   }
 
   // A different API has neither this upload nor, perhaps, the same plan.
@@ -418,9 +521,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     uploading,
     uploadProgress,
     uploadError,
+    api,
     selectedColumn,
     checkedColumns,
+    editorOpen,
+    editColumn,
     uploadFile,
+    uploadFromUrl,
+    target,
+    aimUpload,
+    openDataset,
     reset,
     selectSheet,
     compiled,

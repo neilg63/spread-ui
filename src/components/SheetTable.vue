@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ColumnEditor from './ColumnEditor.vue'
 import { addGroup, castLabel, columnTarget, GROUP_KINDS, isCustomised, nameField, pathProblem, rulePlacements, setExcluded, type GroupKind } from '../lib/mapping'
 import { usePreferencesStore } from '../stores/preferences'
 import { useWorkspaceStore } from '../stores/workspace'
 
 /**
  * The first rows of the worksheet as they were read. Clicking anywhere on a column heading
- * opens that column's settings; the heading shows what has been set: the output name where
- * it differs, the cast, the group. Double-clicking the name renames the column in place.
+ * opens that column's settings in an overlay just below it, and clicking it again closes
+ * them; the heading shows what has been set: the output name where it differs, the cast,
+ * the group. Double-clicking the name renames the column in place.
  * The eye on a heading leaves that column out of the output or puts it back. Ticking
  * headings offers to leave those columns out together, or to group them.
  */
-const emit = defineEmits<{ edit: [source: string]; grouped: [] }>()
+const emit = defineEmits<{ groups: [] }>()
 const store = useWorkspaceStore()
 const prefs = usePreferencesStore()
 const sheet = computed(() => store.sheet!)
@@ -59,7 +61,7 @@ function renameField(source: string): 'path' | 'leaf' | null {
 }
 
 async function startRename(source: string, event: Event) {
-  emit('edit', source)
+  store.editColumn(source)
   const field = renameField(source)
   if (!field) return
   typed.value = draftOf(source)![field].trim() || source
@@ -103,7 +105,7 @@ function group(kind: GroupKind) {
   const sources = sheet.value.columns.map((c) => c.key).filter((key) => store.checkedColumns.includes(key))
   addGroup(sheet.value.draft, kind, sources)
   store.checkedColumns = []
-  emit('grouped')
+  emit('groups')
 }
 
 /** The ticked columns, and whether every one of them is already left out. */
@@ -120,6 +122,83 @@ function excludeTicked() {
   store.checkedColumns = []
 }
 
+// ---- The column's settings, below its heading ----
+
+const panel = ref<HTMLElement | null>(null)
+const scroller = ref<HTMLElement | null>(null)
+const overlay = ref<HTMLElement | null>(null)
+/** Where the overlay sits in the panel. */
+const overlayAt = ref({ left: 0, top: 0 })
+const editing = computed(() => store.editorOpen && !!store.selectedColumn && store.canCustomise)
+
+/**
+ * Puts the overlay under the heading of the column it edits: its left edge on the
+ * column's, moved left as far as it takes for its right edge to stay within the last
+ * column, and within the part of the table on show.
+ */
+function placeOverlay() {
+  const heading = scroller.value?.querySelector<HTMLElement>('th.sheet-column.is-current')
+  const table = scroller.value?.querySelector<HTMLElement>('table')
+  if (!panel.value || !scroller.value || !overlay.value || !heading || !table) return
+  const within = panel.value.getBoundingClientRect()
+  const shown = scroller.value.getBoundingClientRect()
+  const column = heading.getBoundingClientRect()
+  const right = Math.min(table.getBoundingClientRect().right, shown.left + scroller.value.clientWidth)
+  const width = overlay.value.offsetWidth
+  const left = Math.max(shown.left, Math.min(column.left, right - width))
+  overlayAt.value = { left: Math.round(left - within.left), top: Math.round(column.bottom - within.top) }
+}
+
+/** Brings the column into view, then the overlay to it. */
+async function showOverlay() {
+  await nextTick()
+  if (!editing.value) return
+  const box = scroller.value
+  const heading = box?.querySelector<HTMLElement>('th.sheet-column.is-current')
+  if (box && heading) {
+    // sideways only, and clear of the row numbers, which stay put over the columns
+    const shown = box.getBoundingClientRect()
+    const column = heading.getBoundingClientRect()
+    const start = shown.left + (box.querySelector<HTMLElement>('th.sheet-row-number')?.offsetWidth ?? 0)
+    const end = shown.left + box.clientWidth
+    if (column.left < start) box.scrollLeft -= start - column.left
+    else if (column.right > end) box.scrollLeft += Math.min(column.right - end, column.left - start)
+  }
+  placeOverlay()
+}
+watch([editing, () => store.selectedColumn], showOverlay)
+
+/** A click away from the overlay and the headings closes it. */
+function clickedAway(event: MouseEvent) {
+  if (!editing.value) return
+  const target = event.target as HTMLElement | null
+  // gone from the page by now: something in the overlay that its own click removed
+  if (!target?.isConnected) return
+  if (overlay.value?.contains(target) || target.closest('th.sheet-column')) return
+  store.editorOpen = false
+}
+
+function pressedEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && editing.value && !renaming.value) store.editorOpen = false
+}
+
+onMounted(() => {
+  window.addEventListener('resize', placeOverlay)
+  document.addEventListener('mousedown', clickedAway)
+  document.addEventListener('keydown', pressedEscape)
+  showOverlay()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', placeOverlay)
+  document.removeEventListener('mousedown', clickedAway)
+  document.removeEventListener('keydown', pressedEscape)
+})
+
+function editGroups() {
+  store.editorOpen = false
+  emit('groups')
+}
+
 const summary = computed(() => {
   const s = sheet.value
   const shown = s.sourceRows.length < s.rowCount ? `first ${s.sourceRows.length} of ${s.rowCount} rows` : `${s.rowCount} ${s.rowCount === 1 ? 'row' : 'rows'}`
@@ -129,7 +208,7 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <div class="sheet-table-panel">
+  <div ref="panel" class="sheet-table-panel">
     <div class="sheet-table-toolbar">
       <span class="sheet-table-summary">{{ summary }}</span>
       <label class="sheet-table-size">
@@ -143,7 +222,7 @@ const summary = computed(() => {
       <span v-if="!store.canCustomise" class="sheet-table-hint">Columns keep their names and detected types.</span>
       <span v-else-if="!store.checkedColumns.length" class="sheet-table-hint">
         <span class="icon is-small"><i class="mdi mdi-cursor-default-click-outline" /></span>
-        Click a heading for its column's settings; double-click the name to rename it. The eye leaves a column out. Tick columns to leave out or
+        Click a heading for its column's settings, and again to close them; double-click the name to rename it. The eye leaves a column out. Tick columns to leave out or
         group several.
         <b-button v-if="leftOut.length" class="sheet-table-restore" size="is-small" icon-left="eye-outline" @click="setExcluded(sheet.draft, leftOut, false)">
           Put {{ leftOut.length === 1 ? 'it' : `all ${leftOut.length}` }} back
@@ -162,7 +241,7 @@ const summary = computed(() => {
       </span>
     </div>
 
-    <div class="sheet-table-scroll" tabindex="0" role="region" aria-label="Worksheet preview">
+    <div ref="scroller" class="sheet-table-scroll" tabindex="0" role="region" aria-label="Worksheet preview" @scroll.passive="placeOverlay">
       <table class="sheet-table table is-narrow is-hoverable">
         <thead>
           <tr>
@@ -184,7 +263,7 @@ const summary = computed(() => {
                 h.groupIndex >= 0 ? `is-group-${h.groupIndex}` : '',
                 { 'is-clickable': store.canCustomise },
               ]"
-              @click="store.canCustomise && emit('edit', h.info.key)"
+              @click="store.canCustomise && store.editColumn(h.info.key, true)"
             >
               <div class="sheet-column-top">
                 <input v-if="store.canCustomise" v-model="store.checkedColumns" class="sheet-column-check" type="checkbox" :value="h.info.key" :aria-label="`Tick ${h.info.key}`" title="Tick to leave out or group with others" @click.stop />
@@ -225,9 +304,9 @@ const summary = computed(() => {
                 type="button"
                 class="sheet-column-button"
                 :disabled="!store.canCustomise"
-                :aria-pressed="store.selectedColumn === h.info.key"
+                :aria-expanded="store.editorOpen && store.selectedColumn === h.info.key"
                 :title="renameField(h.info.key) ? 'Double-click to rename' : undefined"
-                @click.stop="emit('edit', h.info.key)"
+                @click.stop="store.editColumn(h.info.key, true)"
                 @dblclick.stop="startRename(h.info.key, $event)"
                 @keydown.f2.prevent="startRename(h.info.key, $event)"
               >
@@ -247,6 +326,17 @@ const summary = computed(() => {
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div
+      v-if="editing"
+      ref="overlay"
+      class="column-overlay"
+      role="dialog"
+      :aria-label="`Settings for column ${store.selectedColumn}`"
+      :style="{ left: `${overlayAt.left}px`, top: `${overlayAt.top}px` }"
+    >
+      <ColumnEditor @groups="editGroups" @close="store.editorOpen = false" />
     </div>
   </div>
 </template>

@@ -77,7 +77,7 @@ const paths = computed(() => sheet.value.fieldSpec.map((f) => f.path))
       <b-field label="Leave out nested values" message="Output paths to drop after mapping, e.g. size.depth, or addresses.$.postcode for every item of a list.">
         <b-taginput v-model="draft.excludePaths" size="is-small" placeholder="Add a path" ellipsis aria-close-label="Remove path" />
       </b-field>
-      <b-field v-if="store.canLink" label="Primary key" message="Output values that identify a row. A later upload of this file then updates matching rows.">
+      <b-field v-if="store.canLink" label="Primary key" message="The output field that identifies a row, or several that do so together (sku and region). Rows added to this dataset later update the row with the same values and are inserted where there is none.">
         <b-taginput v-model="draft.primaryKey" size="is-small" :data="paths" autocomplete open-on-focus allow-new placeholder="Add a field" aria-close-label="Remove field" />
       </b-field>
       <b-field label="Title"><b-input v-model="draft.title" size="is-small" :placeholder="sheet.collection" /></b-field>
