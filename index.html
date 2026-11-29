@@ -15,23 +15,60 @@
     <meta name="theme-color" content="#2e333d" />
     <meta name="robots" content="index, follow" />
 
-    <!-- How the page is shown when its link is shared. The address of the site, and the tags
-         that need it (canonical, og:url, structured data), are added at build time from
-         VITE_SITE_URL: see vite.config.ts. -->
+    <!-- Where the site lives, and how the page is shown when its link is shared. %VITE_SITE_URL%
+         is filled in by Vite from .env (see .env.example): the site's address, with no trailing slash. -->
+    <link rel="canonical" href="%VITE_SITE_URL%/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Spread UI" />
+    <meta property="og:url" content="%VITE_SITE_URL%/" />
     <meta property="og:title" content="Spread UI – turn a spreadsheet into a JSON API" />
     <meta
       property="og:description"
       content="Get data out of Excel and OpenDocument spreadsheets and into web-friendly JSON, with no round trip through CSV. Shape the columns, then publish the rows as a queryable endpoint."
     />
     <meta property="og:locale" content="en_GB" />
-    <meta name="twitter:card" content="summary" />
+    <!-- public/preview.png: a screenshot of the converter. -->
+    <meta property="og:image" content="%VITE_SITE_URL%/preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta
+      property="og:image:alt"
+      content="Spread UI showing an Excel workbook as a table of typed columns, with the JSON its rows become and a button to publish them as an API endpoint"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Spread UI – turn a spreadsheet into a JSON API" />
     <meta
       name="twitter:description"
       content="Get data out of Excel and OpenDocument spreadsheets and into web-friendly JSON, with no round trip through CSV. Shape the columns, then publish the rows as a queryable endpoint."
     />
+    <meta name="twitter:image" content="%VITE_SITE_URL%/preview.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Spread UI showing an Excel workbook as a table of typed columns, with the JSON its rows become and a button to publish them as an API endpoint"
+    />
+
+    <!-- What the site is, for search engines (schema.org). -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Spread UI",
+        "url": "%VITE_SITE_URL%/",
+        "image": "%VITE_SITE_URL%/preview.png",
+        "screenshot": "%VITE_SITE_URL%/preview.png",
+        "description": "Get data out of Excel and OpenDocument spreadsheets and into web-friendly JSON without a round trip through CSV: upload the workbook, shape the output, publish the rows as a queryable endpoint.",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "GBP" },
+        "featureList": [
+          "Reads xlsx, xlsm, xlsb, xls, ods, csv and tsv files",
+          "Loads public Google Sheets, Office 365, Nextcloud and Dropbox links",
+          "Renames and casts columns",
+          "Groups columns into nested JSON",
+          "Publishes rows as a JSON endpoint with filtering, sorting, search and paging"
+        ]
+      }
+    </script>
 
     <!-- The stored or system colour scheme, set before anything is drawn (see src/lib/theme.ts). -->
     <script>
