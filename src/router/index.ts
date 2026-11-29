@@ -7,7 +7,15 @@ const routes = [
   { path: '/privacy', name: 'privacy', component: () => import('../views/PrivacyView.vue'), meta: { label: 'Privacy' } },
 ]
 
-export default createRouter({
+const router = createRouter({
   history: createWebHistory(),
   routes,
 })
+
+/** The title of the home page, as index.html has it; other pages put their own name first. */
+const HOME_TITLE = 'Spread UI – turn a spreadsheet into a JSON API'
+router.afterEach((to) => {
+  document.title = to.name === 'convert' || !to.meta.label ? HOME_TITLE : `${String(to.meta.label)} – Spread UI`
+})
+
+export default router

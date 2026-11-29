@@ -32,7 +32,7 @@ import { matchColumns, parseSource, targetPath } from './patterns'
 export type CastKind = 'auto' | 'text' | 'integer' | 'number' | 'boolean' | 'datetime' | 'list' | 'custom'
 /** `truthy` reads yes/no, y/n, true/false, 1/0; `strict` only true/false and numbers; `custom` two words of the user's own. */
 export type BooleanMode = 'truthy' | 'strict' | 'custom'
-/** What a date or time column outputs. */
+/** What a date or time column outputs. `time` and `hm` serve a duration as well as a time of day: hours may pass 24. */
 export type DateMode = 'date' | 'datetime' | 'simple' | 'time' | 'hm'
 
 export interface CastDraft {
@@ -52,15 +52,16 @@ export interface CastDraft {
   raw: string
 }
 
-export const CAST_KINDS: { value: CastKind; label: string; icon: string }[] = [
-  { value: 'auto', label: 'Automatic', icon: 'auto-fix' },
-  { value: 'text', label: 'Text', icon: 'format-text' },
-  { value: 'integer', label: 'Whole number', icon: 'numeric' },
-  { value: 'number', label: 'Decimal number', icon: 'decimal' },
-  { value: 'boolean', label: 'Yes / no', icon: 'toggle-switch-outline' },
-  { value: 'datetime', label: 'Date or time', icon: 'calendar-clock' },
-  { value: 'list', label: 'List', icon: 'format-list-bulleted' },
-  { value: 'custom', label: 'Custom format', icon: 'code-braces' },
+/** `short` is what a button for the kind says; `note` is the longer account behind it. */
+export const CAST_KINDS: { value: CastKind; label: string; short: string; note: string; icon: string }[] = [
+  { value: 'auto', label: 'Automatic', short: 'Auto', note: 'Automatic: each cell keeps the type the spreadsheet gives it.', icon: 'auto-fix' },
+  { value: 'text', label: 'Text', short: 'Text', note: 'Text: every cell as it is written, numbers and dates included.', icon: 'format-text' },
+  { value: 'integer', label: 'Whole number', short: 'Int', note: 'Whole number (integer): decimals are cut off, or rounded if you choose.', icon: 'numeric' },
+  { value: 'number', label: 'Decimal number', short: 'Dec', note: 'Decimal number: every digit, or rounded to 1 to 8 places.', icon: 'decimal' },
+  { value: 'boolean', label: 'Yes / no', short: 'Bool', note: 'Yes / no (boolean): true or false, read from yes/no words or your own.', icon: 'toggle-switch-outline' },
+  { value: 'datetime', label: 'Date or time', short: 'Date or Time', note: 'Date or time: a date, a date and time, or a time of day or a duration (hh:mm:ss or hh:mm), in the style chosen below.', icon: 'calendar-clock' },
+  { value: 'list', label: 'List', short: 'List', note: 'List: each cell split into several values.', icon: 'format-list-bulleted' },
+  { value: 'custom', label: 'Custom format', short: 'Custom', note: 'Custom format: a spreadsheet-to-json format string typed by hand, such as d3 or hm.', icon: 'code-braces' },
 ]
 
 export const BOOLEAN_MODES: { value: BooleanMode; label: string; hint: string }[] = [
@@ -73,8 +74,8 @@ export const DATE_MODES: { value: DateMode; label: string; example: string }[] =
   { value: 'date', label: 'Date only', example: '2026-06-15' },
   { value: 'datetime', label: 'Date and time', example: '2026-06-15T10:17:00.000Z' },
   { value: 'simple', label: 'Date and time, plain', example: '2026-06-15T10:17:00' },
-  { value: 'time', label: 'Time of day', example: '10:17:00' },
-  { value: 'hm', label: 'Hours and minutes', example: '10:17' },
+  { value: 'time', label: 'Time or duration, hh:mm:ss', example: '10:17:00, or 36:05:00 for a day and a half' },
+  { value: 'hm', label: 'Time or duration, hh:mm', example: '10:17, or 36:05 for a day and a half' },
 ]
 
 /** What the items of a list can be cast to, as the core library's format codes. */
@@ -383,6 +384,17 @@ export function columnTarget(column: ColumnDraft, groups: GroupDraft[]): string 
   const group = column.groupId ? groups.find((g) => g.id === column.groupId) : undefined
   if (group?.kind === 'records') return `${group.path}[${column.itemId.trim() || column.source}].${column.leaf.trim() || 'value'}`
   return columnPlacement(column, groups).path ?? column.source
+}
+
+/**
+ * The output path a column can be named by in the primary key: `sku`, `product.code`.
+ * Null when it cannot be part of one: left out, placed by a hand-written key, or in a
+ * list, where a row has several of its values or none.
+ */
+export function keyPath(column: ColumnDraft, groups: GroupDraft[]): string | null {
+  if (column.exclude || column.rawKey.trim()) return null
+  const target = columnTarget(column, groups)
+  return target.includes('[') ? null : target
 }
 
 /**

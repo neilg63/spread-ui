@@ -7,11 +7,31 @@
     <title>Spread UI – turn a spreadsheet into a JSON API</title>
     <meta
       name="description"
-      content="Upload a spreadsheet or CSV file, rename and cast its columns, group them into nested JSON, and publish the rows as a queryable Web endpoint."
+      content="Get data out of spreadsheets and into web-friendly JSON, with no round trip through CSV. Upload an Excel or ODS workbook, shape it and publish it as an API."
     />
+    <meta name="keywords" content="spreadsheet to JSON, Excel to JSON, CSV to JSON API, ODS to JSON, xlsx to JSON, Google Sheets to JSON, JSON endpoint, REST API from spreadsheet" />
     <meta name="author" content="Neil Gardner" />
     <meta name="application-name" content="Spread UI" />
     <meta name="theme-color" content="#2e333d" />
+    <meta name="robots" content="index, follow" />
+
+    <!-- How the page is shown when its link is shared. The address of the site, and the tags
+         that need it (canonical, og:url, structured data), are added at build time from
+         VITE_SITE_URL: see vite.config.ts. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Spread UI" />
+    <meta property="og:title" content="Spread UI – turn a spreadsheet into a JSON API" />
+    <meta
+      property="og:description"
+      content="Get data out of Excel and OpenDocument spreadsheets and into web-friendly JSON, with no round trip through CSV. Shape the columns, then publish the rows as a queryable endpoint."
+    />
+    <meta property="og:locale" content="en_GB" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Spread UI – turn a spreadsheet into a JSON API" />
+    <meta
+      name="twitter:description"
+      content="Get data out of Excel and OpenDocument spreadsheets and into web-friendly JSON, with no round trip through CSV. Shape the columns, then publish the rows as a queryable endpoint."
+    />
 
     <!-- The stored or system colour scheme, set before anything is drawn (see src/lib/theme.ts). -->
     <script>
@@ -39,17 +59,55 @@
         margin: 0 0 0.5rem;
         font-size: 1.5rem;
       }
+      .preload-page h2 {
+        margin: 1.25rem 0 0.4rem;
+        font-size: 1.1rem;
+      }
+      .preload-page ul,
+      .preload-page ol {
+        margin: 0 0 0 1.25rem;
+        padding: 0;
+      }
     </style>
   </head>
   <body>
     <div id="app">
       <!-- Replaced by the app when it mounts; shown while it loads. -->
       <main class="preload-page">
-        <h1>Spread UI</h1>
+        <h1>Spread UI: turn a spreadsheet into a JSON API</h1>
         <p>
-          Upload a spreadsheet (xlsx, xlsm, xls, xlsb, ods) or a delimited text file (csv, tsv), rename and cast its columns, group
-          related columns into nested JSON, and publish the rows as a queryable Web endpoint.
+          Get data out of spreadsheets and into something web friendly, without a round trip through CSV. Upload an Excel or
+          OpenDocument workbook as it is, or load it from a link, shape its columns into the JSON you want, and publish the rows
+          as an endpoint that other programs can query. It is made for developers; no code is needed to use it, and a small file
+          can be converted without an account.
         </p>
+
+        <h2>How it works</h2>
+        <ol>
+          <li><strong>Upload</strong> an Excel or OpenDocument workbook, or a CSV file, or give the address of one.</li>
+          <li><strong>Preview</strong> the first rows of each worksheet as a table, with the type detected for each column.</li>
+          <li><strong>Rename and cast</strong> columns: whole and decimal numbers, yes/no values, dates and times, lists.</li>
+          <li><strong>Group</strong> related columns into nested objects and lists, one at a time or by a pattern in their names.</li>
+          <li><strong>Publish</strong> the rows as a JSON endpoint with filtering, sorting, full-text search and paging.</li>
+        </ol>
+
+        <h2>What it reads</h2>
+        <ul>
+          <li>Excel workbooks: .xlsx, .xlsm, .xlsb and .xls</li>
+          <li>OpenDocument spreadsheets: .ods, as saved by LibreOffice and others</li>
+          <li>Delimited text: .csv, .tsv and semicolon-separated values</li>
+          <li>Public links to Google Sheets, Office 365, Nextcloud and Dropbox files</li>
+        </ul>
+
+        <h2>What you get</h2>
+        <ul>
+          <li>Clean JSON with the field names and types you chose, not the spreadsheet's own headings</li>
+          <li>An address for the rows, with <code>?filter=</code>, <code>?sort=</code>, <code>?q=</code> and <code>?page=</code></li>
+          <li>Downloads of every row as JSON or JSON Lines</li>
+          <li>Later files added to the same dataset, updating rows by a primary key</li>
+        </ul>
+
+        <p><a href="/privacy">Privacy policy</a></p>
         <noscript><p>This application needs JavaScript to read and map your spreadsheet.</p></noscript>
       </main>
     </div>

@@ -1,0 +1,6 @@
+# Everything here may be read. The pages that hold a visitor's own work (the converter's
+# state, their datasets, their settings) are drawn in the browser and show a crawler nothing.
+User-agent: *
+Allow: /
+Disallow: /datasets
+Disallow: /settings

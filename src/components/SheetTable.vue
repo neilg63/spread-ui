@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ColumnEditor from './ColumnEditor.vue'
-import { addGroup, castLabel, columnTarget, GROUP_KINDS, isCustomised, nameField, pathProblem, rulePlacements, setExcluded, type GroupKind } from '../lib/mapping'
+import { addGroup, castLabel, columnTarget, GROUP_KINDS, isCustomised, keyPath, nameField, pathProblem, rulePlacements, setExcluded, type GroupKind } from '../lib/mapping'
 import { usePreferencesStore } from '../stores/preferences'
 import { useWorkspaceStore } from '../stores/workspace'
 
 /**
  * The first rows of the worksheet as they were read. Clicking anywhere on a column heading
  * opens that column's settings in an overlay just below it, and clicking it again closes
- * them; the heading shows what has been set: the output name where it differs, the cast,
+ * them; the heading shows what has been set, and a key where the column is part of the primary key: the output name where it differs, the cast,
  * the group. Double-clicking the name renames the column in place.
  * The eye on a heading leaves that column out of the output or puts it back. Ticking
  * headings offers to leave those columns out together, or to group them.
@@ -39,8 +39,13 @@ const headings = computed(() =>
       target: target === info.key ? '' : target,
       type: (draft && castLabel(draft.cast)) || info.type,
       cast: !!draft && draft.cast.kind !== 'auto',
+      // read as a number, by its own setting or as detected: its cells line up on the right
+      // whatever each one holds, a number kept as text in the sheet included
+      numeric: draft && draft.cast.kind !== 'auto' ? draft.cast.kind === 'integer' || draft.cast.kind === 'number' : info.type === 'integer' || info.type === 'number',
       groupIndex: group ? sheet.value.draft.groups.indexOf(group) % 6 : -1,
       problem: sheet.value.problems.some((p) => p.column === info.key),
+      // by its own path, or the column's name where it has no settings of its own
+      keyed: store.canLink && sheet.value.draft.primaryKey.includes(rule ? (rule.exclude ? '' : rule.path) : draft ? (keyPath(draft, sheet.value.draft.groups) ?? '') : info.key),
     }
   }),
 )
@@ -259,6 +264,7 @@ const summary = computed(() => {
                   'has-problem': h.problem,
                   'is-grouped': h.groupIndex >= 0,
                   'is-ruled': h.ruled,
+                  'is-key': h.keyed,
                 },
                 h.groupIndex >= 0 ? `is-group-${h.groupIndex}` : '',
                 { 'is-clickable': store.canCustomise },
@@ -268,6 +274,9 @@ const summary = computed(() => {
               <div class="sheet-column-top">
                 <input v-if="store.canCustomise" v-model="store.checkedColumns" class="sheet-column-check" type="checkbox" :value="h.info.key" :aria-label="`Tick ${h.info.key}`" title="Tick to leave out or group with others" @click.stop />
                 <span class="sheet-column-letter">{{ h.info.letter }}</span>
+                <span v-if="h.keyed" class="sheet-column-key" :title="sheet.draft.primaryKey.length > 1 ? `Part of the primary key: ${sheet.draft.primaryKey.join(' + ')}` : 'The primary key'">
+                  <i class="mdi mdi-key-variant" aria-hidden="true" /><span class="is-sr-only">Primary key</span>
+                </span>
                 <span class="sheet-column-type" :class="{ 'is-cast': h.cast }">{{ h.type }}</span>
                 <span v-if="h.problem" class="sheet-column-problem icon is-small" title="This column's settings have a problem"><i class="mdi mdi-alert-circle" /></span>
                 <button
@@ -320,7 +329,7 @@ const summary = computed(() => {
         <tbody>
           <tr v-for="(row, r) in sheet.sourceRows" :key="r">
             <th class="sheet-row-number" scope="row">{{ sheet.dataStart + r }}</th>
-            <td v-for="h in headings" :key="h.info.key" class="sheet-cell" :class="{ 'is-excluded': h.excluded, 'is-current': store.selectedColumn === h.info.key, 'is-number': typeof row[h.info.key] === 'number' }">
+            <td v-for="h in headings" :key="h.info.key" class="sheet-cell" :class="{ 'is-excluded': h.excluded, 'is-current': store.selectedColumn === h.info.key, 'is-number': h.numeric || typeof row[h.info.key] === 'number' }">
               {{ show(row[h.info.key]) }}
             </td>
           </tr>

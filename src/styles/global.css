@@ -15,6 +15,8 @@
  *                  .app-footer, .app-footer-link (below the page)
  *                  .app-sign-in, .app-sign-out (navbar links), .app-account, -picture, -name,
  *                  .app-sign-in-error (a failed sign-in, above the page)
+ *   Cast kinds     .cast-kinds, .cast-kind-choice, .cast-kind-button (.is-chosen), .cast-kind-radio
+ *   Info label     .info-label (a label with a tooltip), .info-label-text, .info-mark (the ringed ℹ)
  *   Privacy        .privacy-policy, .privacy-updated
  *   Datasets       .datasets-toolbar (-summary, -refresh), .datasets-empty, .datasets-problem,
  *                  .datasets-scroll, .datasets-table (rows .is-muted unless imported), -name, -title,
@@ -35,7 +37,7 @@
  *                  JSON the column gives; .column-editor-name-hint)
  *   Sheet table    .column-overlay (a column's settings, under its heading), .sheet-table-panel, .sheet-table-toolbar (-summary, -size (how many rows to preview),
  *                  -hint, -group-actions, -group-label), .sheet-table-scroll, .sheet-table, .sheet-row-number,
- *                  th.sheet-column (.is-ruled when a pattern rule places it, .is-current, .is-excluded, .is-customised, .has-problem,
+ *                  .sheet-column-key (the key in a heading), th.sheet-column (.is-key for a primary key column, .is-ruled when a pattern rule places it, .is-current, .is-excluded, .is-customised, .has-problem,
  *                  .is-grouped with .is-group-0 to .is-group-5 for the group's colour),
  *                  .sheet-column-top, -check, -letter, -type (.is-cast when set by hand), -problem,
  *                  -eye (leaves the column out or puts it back), .sheet-table-restore,
@@ -557,7 +559,8 @@
 .column-overlay {
   position: absolute;
   z-index: 20;
-  width: clamp(20em, 40%, 30em);
+  /* never narrower than the row of four switches (required, filterable, sortable, searchable) needs */
+  width: clamp(35em, 46%, 37em);
   max-width: 100%;
   max-height: min(75vh, 44rem);
   padding: 0.75rem 0.85rem 0.85rem;
@@ -1026,7 +1029,7 @@
 .column-editor-flags {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 1.1rem;
+  gap: 0.4rem 0.6rem;
   margin: 0.25rem 0 0.8rem;
 }
 
@@ -1827,4 +1830,191 @@ button.app-sign-out {
 .datasets-show-hidden.button {
   margin-left: 0.5rem;
   vertical-align: baseline;
+}
+
+/* ---- A label with a note behind it ---- */
+
+.info-label.b-tooltip {
+  display: inline-flex;
+}
+
+.info-label-text {
+  cursor: help;
+}
+
+/* Not a tab stop worth an outline of its own on a click, only when reached by keyboard. */
+.info-label-text:focus {
+  outline: none;
+}
+
+.info-label-text:focus-visible {
+  outline: 2px solid var(--sui-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* The ℹ that says there is a note, in a faint ring. Sized against the page, not the
+   label, so that it is as easy to see beside small label text as beside large. */
+.info-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-left: 0.35rem;
+  border: 1px solid color-mix(in srgb, var(--sui-text-muted) 60%, transparent);
+  border-radius: 50%;
+  color: var(--sui-text-muted);
+  font-family: system-ui, sans-serif;
+  font-size: 0.85rem;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1;
+  vertical-align: -0.15rem;
+}
+
+.info-label-text:hover .info-mark,
+.info-label-text:focus-visible .info-mark {
+  border-color: var(--sui-accent);
+  color: var(--sui-accent);
+}
+
+/* ---- Primary key columns ---- */
+
+/* In the heading: a key beside the letter, and a rule along the top in the key's colour. */
+.sheet-column-key {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: var(--sui-warning);
+  color: var(--sui-bg);
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.sheet-table th.sheet-column.is-key {
+  box-shadow: inset 0 3px 0 var(--sui-warning);
+}
+
+.sheet-table th.sheet-column.is-key .sheet-column-name {
+  font-weight: 700;
+}
+
+.column-editor-key {
+  margin: 0 0 0.7rem;
+}
+
+.column-editor-key.is-on .icon {
+  color: var(--sui-warning);
+}
+
+/* The lines under the name box, which carry the note on what a name may be: the lines
+   on the left, the ℹ at their top right. */
+.column-editor-about.b-tooltip,
+.column-editor-about.info-label-text {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+
+.column-editor-about .info-label-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 0.5rem;
+}
+
+.column-editor-about-lines,
+.column-editor-about-lines > span {
+  display: block;
+  min-width: 0;
+}
+
+.column-editor-about .column-editor-samples {
+  margin-bottom: 0;
+}
+
+.column-editor-about .info-mark {
+  margin: 0.4rem 0 0;
+}
+
+/* The three switches that say what becomes of the column, in one row under its samples. */
+.column-editor-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin: 0 0 0.8rem;
+}
+
+.column-editor-switches .column-editor-key {
+  margin: 0;
+}
+
+/* A switch's own right margin would add to the row's gap. */
+.column-editor-flags .switch,
+.column-editor-switches .switch {
+  margin-right: 0;
+}
+
+/* ---- What cells are read as: a row of small joined buttons ---- */
+
+.cast-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0;
+}
+
+.cast-kind-button {
+  display: block;
+  margin-left: -1px;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--sui-border);
+  background: var(--sui-surface);
+  color: var(--bulma-text);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.cast-kind-choice:first-child .cast-kind-button {
+  margin-left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.cast-kind-choice:last-child .cast-kind-button {
+  border-radius: 0 4px 4px 0;
+}
+
+.cast-kind-button:hover {
+  background: var(--sui-surface-hover);
+}
+
+.cast-kind-button.is-chosen {
+  position: relative;
+  border-color: var(--sui-accent);
+  background: var(--sui-accent);
+  color: var(--sui-bg);
+  font-weight: 600;
+}
+
+/* The radio itself is there for the keyboard and for screen readers, not to be seen. */
+.cast-kind-radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cast-kind-button:has(.cast-kind-radio:focus-visible) {
+  outline: 2px solid var(--sui-accent);
+  outline-offset: 2px;
+}
+
+fieldset:disabled .cast-kind-button {
+  cursor: not-allowed;
+  opacity: 0.6;
 }

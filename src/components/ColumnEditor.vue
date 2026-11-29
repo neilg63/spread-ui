@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import CastFields from './CastFields.vue'
-import { addGroup, columnPlacement, GROUP_KINDS, guessSeparator, LIST_ITEM_FORMATS, LIST_SEPARATORS, nameField, newColumn, pathProblem, rulePlacements, setGroup, setSplit, usesDecimalComma, type GroupKind } from '../lib/mapping'
+import InfoLabel from './InfoLabel.vue'
+import { addGroup, columnPlacement, GROUP_KINDS, guessSeparator, keyPath, LIST_ITEM_FORMATS, LIST_SEPARATORS, nameField, newColumn, pathProblem, rulePlacements, setGroup, setSplit, usesDecimalComma, type GroupKind } from '../lib/mapping'
 import { DATE_MODES } from '../lib/mapping'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -77,12 +78,8 @@ const outputLine = computed(() => {
   if (group.value?.kind === 'object') return { key: `${group.value.path}.${name}`, value }
   return { key: name, value }
 })
-/** What the name may hold, for the line under it. */
-const nameHint = computed(() => {
-  if (outputNameError.value) return outputNameError.value
-  if (titleField.value === 'path') return 'Dots nest it (size.width); a trailing [] adds it to a list (tags[]).'
-  return ''
-})
+/** What a name may hold, behind the ℹ beside the box: only where the name is a whole path. */
+const nameNote = computed(() => (titleField.value === 'path' ? 'Dots nest it (size.width); a trailing [] adds it to a list (tags[]).' : ''))
 
 /**
  * Whether the column holds dates or times as the spreadsheet stores them: detected as a
@@ -130,6 +127,46 @@ const emptyMeans = computed(() => {
   return `Empty: a blank cell or empty text. ${without}`
 })
 
+// ---- The primary key ----
+
+/** The path this column goes by in the primary key, if it can be in one. */
+const keyedAs = computed(() => (column.value ? keyPath(column.value, draft.value.groups) : null))
+const inKey = computed({
+  get: () => !!keyedAs.value && draft.value.primaryKey.includes(keyedAs.value),
+  set: (on: boolean) => {
+    const path = keyedAs.value
+    if (!path) return
+    const key = draft.value.primaryKey.filter((p) => p !== path)
+    draft.value.primaryKey = on ? [...key, path] : key
+  },
+})
+/** The rest of the key, for saying what this column joins. */
+const keyNote = computed(() => {
+  const others = draft.value.primaryKey.filter((p) => p !== keyedAs.value)
+  const what = 'The primary key identifies a row. When more rows are added to this dataset later, a row with the same key is updated and any other is inserted.'
+  if (!keyedAs.value) return `${what} A column in a list, or one left out, cannot be part of it.`
+  if (!others.length) return `${what} Mark several columns to make a key of them together.`
+  return `${what} The key ${inKey.value ? 'is this column with' : 'is now'} ${others.join(', ')}${inKey.value ? '' : '; this column would be added to it'}.`
+})
+// Renamed or moved while in the key: the key follows it to its new path.
+watch(
+  () => [store.selectedColumn, keyedAs.value] as const,
+  ([source, now], [was, before]) => {
+    if (source !== was || !before || before === now) return
+    const at = draft.value.primaryKey.indexOf(before)
+    if (at < 0) return
+    const key = [...draft.value.primaryKey]
+    if (now && !key.includes(now)) key[at] = now
+    else key.splice(at, 1)
+    draft.value.primaryKey = key
+  },
+)
+
+/** The note behind the Group label: what a group is, or what choosing one does to a column a rule places. */
+const groupNote = computed(() =>
+  ruleGroup.value ? 'Placed by the pattern rule. Choosing a group here takes the column out of the rule.' : 'Put related columns together in a nested object or a list.',
+)
+
 const split = computed({
   get: () => column.value?.cast.kind === 'list',
   set: (on: boolean) => column.value && setSplit(column.value.cast, on, info.value?.samples),
@@ -152,6 +189,11 @@ const looksSplit = computed(() => {
   const sample = separator ? samples.find((s) => typeof s === 'string' && s.includes(separator)) : undefined
   return separator && sample ? { separator, sample: String(sample) } : null
 })
+/** The note behind the split switch: a cell of this column that looks like a list, or what such cells look like. */
+const splitNote = computed(() =>
+  looksSplit.value ? `Cells here hold several values, such as ${looksSplit.value.sample}` : 'For cells that hold several values, such as a.pdf|b.pdf or north, south, east.',
+)
+
 /**
  * A cell and the list the preview made of it, taken from the rows the API returned so
  * that it shows what the endpoint will serve. Empty until the preview has caught up, and
@@ -215,14 +257,19 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
         </span>
         <b-button class="column-editor-close" size="is-small" icon-left="close" aria-label="Close the column's settings" @click="emit('close')" />
       </header>
-      <p v-if="titleField && (outputLine || nameHint)" class="column-editor-output" :class="{ 'is-invalid': !!outputNameError }">
-        <code v-if="outputLine && !outputNameError" class="column-editor-line">"{{ outputLine.key }}": {{ outputLine.value }}</code>
-        <span v-if="nameHint" class="column-editor-name-hint">{{ nameHint }}</span>
-      </p>
-      <p class="column-editor-samples">
-        <template v-if="renamed">Column <strong>{{ info.key }}</strong> · </template>Detected as <strong>{{ info.type }}</strong>
-        <template v-if="info.samples.length"> · {{ info.samples.map((s) => JSON.stringify(s)).join(', ') }}</template>
-      </p>
+      <!-- What the name gives and what the column holds; hovering over it says what a name may be. -->
+      <InfoLabel class="column-editor-about" :info="nameNote">
+        <span class="column-editor-about-lines">
+          <span v-if="titleField && (outputLine || outputNameError)" class="column-editor-output" :class="{ 'is-invalid': !!outputNameError }">
+            <span v-if="outputNameError" class="column-editor-name-hint">{{ outputNameError }}</span>
+            <code v-else-if="outputLine" class="column-editor-line">"{{ outputLine.key }}": {{ outputLine.value }}</code>
+          </span>
+          <span class="column-editor-samples">
+            <template v-if="renamed">Column <strong>{{ info.key }}</strong> · </template>Detected as <strong>{{ info.type }}</strong>
+            <template v-if="info.samples.length"> · {{ info.samples.map((s) => JSON.stringify(s)).join(', ') }}</template>
+          </span>
+        </span>
+      </InfoLabel>
 
       <b-notification v-for="(p, i) in problems" :key="i" class="column-editor-problem" type="is-danger" :closable="false" role="alert">{{ p.message }}</b-notification>
 
@@ -238,12 +285,23 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
         <b-button size="is-small" icon-left="arrow-right" @click="emit('groups')">Edit rule</b-button>
       </div>
 
-      <b-field class="column-editor-include">
-        <b-switch :model-value="!column.exclude" size="is-small" @update:model-value="column.exclude = !$event">Include this column in the output</b-switch>
-      </b-field>
+
+      <!-- Whether the column is output at all, whether a row without a value has it, and whether it identifies the row. -->
+      <div class="column-editor-switches">
+        <b-switch :model-value="!column.exclude" size="is-small" @update:model-value="column.exclude = !$event">
+          <InfoLabel text="Keep" info="Include this column in the output" />
+        </b-switch>
+        <b-switch v-model="column.omitEmpty" size="is-small" :disabled="column.exclude || !!column.defaultValue.trim()">
+          <InfoLabel text="Skip if empty" :info="`Leave out of rows where it is empty. ${column.defaultValue.trim() ? 'Never empty here: the default fills in.' : emptyMeans}`" />
+        </b-switch>
+        <b-switch v-if="store.canLink" v-model="inKey" class="column-editor-key" :class="{ 'is-on': inKey }" size="is-small" :disabled="column.exclude || !keyedAs">
+          <InfoLabel :info="keyNote"><span class="icon is-small"><i class="mdi mdi-key-variant" /></span> Primary key</InfoLabel>
+        </b-switch>
+      </div>
 
       <fieldset class="column-editor-fields" :disabled="column.exclude">
-        <b-field label="Group" :message="group ? undefined : ruleGroup ? 'Placed by the pattern rule. Choosing a group here takes the column out of the rule.' : 'Put related columns together in a nested object or a list.'">
+        <b-field>
+          <template #label><InfoLabel text="Group" :info="groupNote" /></template>
           <b-field>
             <b-select v-model="groupChoice" size="is-small" expanded>
               <option v-if="ruleGroup" :value="RULE">{{ ruleGroup }}</option>
@@ -262,12 +320,8 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
         <p v-else-if="group && group.kind !== 'object'" class="column-editor-note">Its value is added to the list <code>{{ group.path }}</code>.</p>
 
         <div class="column-editor-split" :class="{ 'is-on': split }">
-          <b-switch v-model="split" size="is-small">Split each cell into a list</b-switch>
-          <p v-if="!split" class="column-editor-split-hint">
-            <template v-if="looksSplit">Cells here hold several values, such as <code>{{ looksSplit.sample }}</code>.</template>
-            <template v-else>For cells that hold several values, such as <code>a.pdf|b.pdf</code> or <code>north, south, east</code>.</template>
-          </p>
-          <template v-else>
+          <b-switch v-model="split" size="is-small"><InfoLabel text="Split each cell into a list" :info="splitNote" /></b-switch>
+          <template v-if="split">
             <b-field class="column-editor-split-options" grouped>
               <b-field label="Split on">
                 <b-select v-model="separatorChoice" size="is-small">
@@ -290,13 +344,15 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
 
         <CastFields v-if="!split" :cast="column.cast" without-list />
 
-        <b-field v-if="column.cast.kind === 'auto' && (holdsDates || column.datetime)" label="Date and time cells" message="Applies to cells the spreadsheet stores as real dates.">
+        <b-field v-if="column.cast.kind === 'auto' && (holdsDates || column.datetime)" >
+          <template #label><InfoLabel text="Date and time cells" info="Applies to cells the spreadsheet stores as real dates." /></template>
           <b-select v-model="column.datetime" size="is-small" expanded>
             <option value="">As the sheet's setting</option>
             <option v-for="mode in DATE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }} ({{ mode.example }})</option>
           </b-select>
         </b-field>
-        <b-field v-if="usesDecimalComma(column.cast)" label="Decimal comma" message="Whether 1.234,5 means one thousand two hundred and thirty-four and a half.">
+        <b-field v-if="usesDecimalComma(column.cast)" >
+          <template #label><InfoLabel text="Decimal comma" info="Whether 1.234,5 means one thousand two hundred and thirty-four and a half." /></template>
           <b-select v-model="column.decimalComma" size="is-small" expanded>
             <option value="">As the sheet's setting</option>
             <option value="yes">Yes: 1.234,5</option>
@@ -304,27 +360,30 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
           </b-select>
         </b-field>
 
-        <div class="column-editor-omit">
-          <b-switch v-model="column.omitEmpty" size="is-small" :disabled="!!column.defaultValue.trim()">Leave out of rows where it is empty</b-switch>
-          <p class="column-editor-split-hint">{{ column.defaultValue.trim() ? 'Never empty: the default below fills in.' : emptyMeans }}</p>
-        </div>
 
-        <b-field label="Default" message="Used where a cell is empty.">
+
+        <b-field>
+          <template #label><InfoLabel text="Default" info="Used where a cell is empty." /></template>
           <b-input v-model="column.defaultValue" size="is-small" placeholder="none" />
         </b-field>
 
         <div class="column-editor-flags">
-          <b-tooltip label="Rows without a value are imported but flagged invalid, and hidden from queries." multilined position="is-top">
-            <b-switch v-model="column.required" size="is-small">Required</b-switch>
-          </b-tooltip>
-          <b-switch v-model="column.filterable" size="is-small">Filterable</b-switch>
-          <b-switch v-model="column.sortable" size="is-small">Sortable</b-switch>
-          <b-tooltip label="Included in the endpoint's full-text search (?q=)." position="is-top">
-            <b-switch v-model="column.searchable" size="is-small">Searchable</b-switch>
-          </b-tooltip>
+          <b-switch v-model="column.required" size="is-small">
+            <InfoLabel text="Required" info="Rows without a value are imported but flagged invalid, and hidden from queries." />
+          </b-switch>
+          <b-switch v-model="column.filterable" size="is-small">
+            <InfoLabel text="Filterable" info="The endpoint's ?filter= may test this field." />
+          </b-switch>
+          <b-switch v-model="column.sortable" size="is-small">
+            <InfoLabel text="Sortable" info="The endpoint's ?sort= may order rows by this field." />
+          </b-switch>
+          <b-switch v-model="column.searchable" size="is-small">
+            <InfoLabel text="Searchable" info="Included in the endpoint's full-text search (?q=)." />
+          </b-switch>
         </div>
 
-        <b-field label="Description" message="Kept in the endpoint's schema.">
+        <b-field>
+          <template #label><InfoLabel text="Description" info="Kept in the endpoint's schema." /></template>
           <b-input v-model="column.description" size="is-small" />
         </b-field>
 
@@ -333,10 +392,12 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
             <a class="column-editor-advanced-toggle" role="button">{{ open ? 'Hide' : 'Show' }} advanced placement</a>
           </template>
           <b-field
-            label="Key segment (JSON)"
             :type="keyError ? 'is-danger' : undefined"
-            :message="keyError ?? 'A key segment tree of the core library: object, array, inner_object, plain_array. It overrides the name and group above.'"
+            :message="keyError ?? undefined"
           >
+            <template #label>
+              <InfoLabel text="Key segment (JSON)" info="A key segment tree of the core library: object, array, inner_object, plain_array. It overrides the name and group above." />
+            </template>
             <b-input v-model="column.rawKey" type="textarea" size="is-small" rows="3" :placeholder="KEY_EXAMPLE" spellcheck="false" />
           </b-field>
         </b-collapse>
