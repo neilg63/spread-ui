@@ -452,7 +452,41 @@
 /* The tabs, with the overlay hung from their lower edge. */
 .convert-pane-bar {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.3rem 1.5rem;
   margin-bottom: 0.6rem;
+  border-bottom: 1px solid var(--sui-border);
+}
+
+/* Both sets of tabs sit on the bar's one line. */
+.convert-pane-bar .tabs {
+  flex: 0 1 auto;
+  margin-bottom: -1px;
+}
+
+.convert-pane-bar .tabs ul {
+  border-bottom-color: transparent;
+}
+
+/* The tabs that choose what fills the space below: the worksheet or its output. */
+.convert-view-tabs li.is-active a {
+  border-color: var(--sui-border);
+  border-top-color: var(--sui-accent);
+  border-bottom-color: var(--sui-bg);
+  box-shadow: inset 0 1px 0 var(--sui-accent);
+  background: var(--sui-bg);
+  color: var(--bulma-text-strong);
+  font-weight: 600;
+}
+
+.convert-pane-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+  padding-bottom: 0.35rem;
 }
 
 .convert-pane-tabs.tabs {
@@ -509,7 +543,30 @@
   color: var(--bulma-text-strong);
 }
 
-.convert-output.columns {
+/* The worksheet or its output: as tall as the window leaves it (set by ConvertView), and
+   never less than this. What is inside fills it and scrolls within. */
+.convert-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 20em;
+}
+
+.convert-main > .sheet-table-panel,
+.convert-main > .json-preview {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.convert-main .sheet-table-scroll,
+.convert-main .json-preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.convert-output {
   margin-top: 0.75rem;
 }
 
@@ -1364,7 +1421,12 @@
   margin-bottom: 0.4rem;
 }
 
-.json-preview-tabs.tabs {
+.json-preview-forms.tabs {
+  flex: 0 0 auto;
+  margin: 0 0 0 auto;
+}
+
+.json-preview-header .json-preview-caption {
   margin-bottom: 0;
 }
 
@@ -1372,7 +1434,6 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  margin-left: auto;
   font-size: 0.8rem;
   color: var(--sui-text-muted);
 }
@@ -1406,7 +1467,7 @@
 }
 
 .json-preview-body {
-  max-height: 30rem;
+  max-height: min(72vh, 46rem);
   overflow: auto;
   border: 1px solid var(--sui-border);
   border-radius: 6px;
@@ -1426,6 +1487,264 @@
 
 .json-preview-body .jv-container .jv-code {
   padding: 0.75rem 0.9rem;
+}
+
+/* ---- The mapping and the schema, laid out: .overview, -empty, -terms (a list of terms),
+        -heading, -count, -scroll, -table, -same, -flag, -key ---- */
+
+.json-preview-body.is-laid-out {
+  background: transparent;
+}
+
+.overview {
+  padding: 0.8rem 0.9rem;
+  font-size: 0.88rem;
+}
+
+/* stacked parts of one overview share the gap between them */
+.overview + .overview {
+  padding-top: 0;
+}
+
+.overview > .overview-heading:first-child {
+  margin-top: 0;
+}
+
+.overview-empty {
+  color: var(--sui-text-muted);
+}
+
+.overview-terms {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) 1fr;
+  gap: 0.3rem 1.25rem;
+  margin: 0 0 0.4rem;
+}
+
+.overview-terms dt {
+  color: var(--sui-text-muted);
+}
+
+.overview-terms dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.overview-heading {
+  margin: 1rem 0 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--bulma-text-strong);
+}
+
+.overview-terms + .overview-scroll {
+  margin-top: 0.8rem;
+}
+
+.overview-count {
+  margin-left: 0.35rem;
+  font-weight: 400;
+  color: var(--sui-text-muted);
+}
+
+.overview-scroll {
+  overflow-x: auto;
+}
+
+.overview-table.table {
+  background: transparent;
+  font-size: 0.85rem;
+}
+
+.overview-table.table thead th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: var(--sui-text-muted);
+}
+
+.overview-table.table tbody th {
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.overview code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  background: var(--sui-surface);
+  font-size: 0.82rem;
+  color: inherit;
+}
+
+.overview-table tr.is-excluded {
+  opacity: 0.6;
+}
+
+.overview-table tr.is-key th code {
+  color: var(--sui-accent);
+}
+
+.overview-key {
+  margin-left: 0.3rem;
+  color: var(--sui-accent);
+}
+
+.overview-same,
+.overview-note {
+  color: var(--sui-text-muted);
+}
+
+.overview-note {
+  margin-top: 0.6rem;
+}
+
+/* a column whose property has another name than its own */
+.overview code.overview-renamed {
+  color: var(--sui-accent);
+}
+
+.overview-flag {
+  display: inline-block;
+  margin: 0 0.25rem 0.15rem 0;
+  padding: 0 0.4rem;
+  border: 1px solid var(--sui-border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.overview-table .mdi-check {
+  color: var(--sui-accent);
+}
+
+/* ---- A schema's name and description: .schema-identity (in the Schema overview), -name,
+        -description, -note, -problem. The schema list: .schemas-about, .schemas-table,
+        .schemas-name, -edit, -auto, -description, -fields, -count ---- */
+
+.schema-identity {
+  padding: 0.9rem 0.9rem 0.2rem;
+}
+
+.schema-identity fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.schema-identity .field {
+  margin-bottom: 0;
+}
+
+.schema-identity-name {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+
+.schema-identity-description {
+  flex: 3 1 20rem;
+}
+
+.schema-identity-note,
+.schema-identity-problem {
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--sui-text-muted);
+}
+
+.schema-identity-problem {
+  color: var(--sui-danger);
+}
+
+/* in the settings pane the name and description sit one above the other */
+.sheet-options .schema-identity {
+  padding: 0 0 0.6rem;
+}
+
+.sheet-options .schema-identity-name,
+.sheet-options .schema-identity-description {
+  flex: 1 1 100%;
+  max-width: none;
+}
+
+.schema-picker {
+  margin-bottom: 0.9rem;
+}
+
+.schema-picker-row {
+  margin-bottom: 0;
+}
+
+.convert-offer .buttons {
+  flex: 0 0 auto;
+  margin: 0 0 0 auto;
+}
+
+.convert-offer .buttons .button {
+  margin-bottom: 0;
+}
+
+.schemas-about {
+  flex: 1 1 20rem;
+  font-size: 0.85rem;
+  color: var(--sui-text-muted);
+}
+
+.schemas-name {
+  min-width: 14rem;
+  max-width: 26rem;
+}
+
+.schemas-auto.tag {
+  margin-left: 0.4rem;
+}
+
+.schemas-description {
+  white-space: normal;
+}
+
+.schemas-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-weight: 400;
+}
+
+.schemas-edit .buttons {
+  margin: 0;
+}
+
+.schemas-edit .buttons .button {
+  margin-bottom: 0;
+}
+
+.schemas-fields {
+  max-width: 28rem;
+}
+
+.schemas-fields code {
+  display: inline-block;
+  margin: 0 0.25rem 0.2rem 0;
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  background: var(--sui-surface);
+  font-size: 0.8rem;
+  color: inherit;
+}
+
+.schemas-fields code.is-key {
+  color: var(--sui-accent);
+}
+
+.schemas-count {
+  margin-right: 0.4rem;
+  color: var(--sui-text-muted);
 }
 
 /* ---- Endpoint ---- */

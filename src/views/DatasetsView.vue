@@ -212,6 +212,7 @@ const summary = computed(() => {
               <th scope="row" class="datasets-name">
                 <span class="datasets-title">{{ d.name || d.filename || d.id }}</span>
                 <span v-if="(d.series ?? 1) > 1" class="datasets-source">Import {{ d.series }}</span>
+                <span v-if="d.schema?.custom" class="datasets-source" :title="d.schema.description ?? undefined"><i class="mdi mdi-file-tree-outline" aria-hidden="true" /> {{ d.schema.name }}</span>
               </th>
               <td class="datasets-file">
                 <span class="datasets-filename" :class="{ 'is-gone': !d.source_available }">

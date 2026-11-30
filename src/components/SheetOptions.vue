@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import OptionalNumber from './OptionalNumber.vue'
+import SchemaIdentity from './SchemaIdentity.vue'
+import SchemaPicker from './SchemaPicker.vue'
 import { DATE_MODES } from '../lib/mapping'
 import { useWorkspaceStore } from '../stores/workspace'
 
 /**
- * Settings for the whole worksheet: how it is read (where the header and the data are, how
- * numbers and dates are written) and what the output keeps.
+ * The schema's settings that are not about one column: its name and description, a way
+ * to use another schema in its place, how a worksheet is read into it (where the header
+ * and the data are, how numbers and dates are written) and what the output keeps.
  */
 const store = useWorkspaceStore()
 const sheet = computed(() => store.sheet!)
@@ -34,6 +37,11 @@ const paths = computed(() => sheet.value.fieldSpec.map((f) => f.path))
 
 <template>
   <div class="sheet-options">
+    <template v-if="sheet.schema">
+      <h4 class="sheet-options-title">Schema</h4>
+      <SchemaIdentity :schema="sheet.schema" />
+      <SchemaPicker />
+    </template>
     <h4 class="sheet-options-title">Reading the sheet</h4>
     <b-field class="sheet-options-header">
       <b-switch :model-value="!source.noHeader" size="is-small" @update:model-value="source.noHeader = !$event">The sheet has a header row</b-switch>
@@ -80,9 +88,7 @@ const paths = computed(() => sheet.value.fieldSpec.map((f) => f.path))
       <b-field v-if="store.canLink" label="Primary key" message="The output field that identifies a row, or several that do so together (sku and region). Rows added to this dataset later update the row with the same values and are inserted where there is none.">
         <b-taginput v-model="draft.primaryKey" size="is-small" :data="paths" autocomplete open-on-focus allow-new placeholder="Add a field" aria-close-label="Remove field" />
       </b-field>
-      <b-field label="Title"><b-input v-model="draft.title" size="is-small" :placeholder="sheet.collection" /></b-field>
-      <b-field label="Description"><b-input v-model="draft.description" size="is-small" /></b-field>
-      <b-field label="Collection" message="Import into another collection of yours, by name. Empty keeps the one named after the file and sheet.">
+      <b-field label="Dataset collection" message="Import this worksheet's rows into another collection of yours, by name. Empty keeps the one named after the file and sheet.">
         <b-input v-model="draft.collection" size="is-small" :placeholder="sheet.collection" />
       </b-field>
     </fieldset>

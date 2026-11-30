@@ -1,5 +1,5 @@
 import axios, { type AxiosProgressEvent } from 'axios'
-import type { AccountInfo, ConfigureResponse, DatasetList, DatasetSummary, DeleteResponse, SheetOverview, ImportMode, ImportResponse, MappingDoc, MappingError, MappingOptions, UploadResponse } from './types'
+import type { AccountInfo, ConfigureResponse, DatasetList, DatasetSummary, DeleteResponse, SheetOverview, ImportMode, ImportResponse, MappingDoc, MappingError, MappingOptions, SchemaList, SchemaSummary, UploadResponse } from './types'
 
 /** An API failure: the message to show, plus the mapping problems when the API listed any. */
 export class ApiFailure extends Error {
@@ -72,9 +72,9 @@ export function createApi(baseURL: string) {
 
     /**
      * Sends the file as multipart form data; `onProgress` gets the fraction sent, 0 to 1. `rows` is the preview size.
-     * With a `target`, the file is added to that dataset (`into`) or starts from its settings (`like`).
+     * With a `target`, the file is added to that dataset (`into`), starts from its settings (`like`), or is read with that schema (`schema`).
      */
-    upload(file: File, rows: number, onProgress?: (fraction: number) => void, target?: { mode: 'into' | 'like'; id: string }) {
+    upload(file: File, rows: number, onProgress?: (fraction: number) => void, target?: { mode: 'into' | 'like' | 'schema'; id: string }) {
       const form = new FormData()
       form.append('file', file, file.name)
       return call<UploadResponse>(() =>
@@ -90,7 +90,7 @@ export function createApi(baseURL: string) {
      * Has the API download the file at `url` in place of an upload: a direct link to a spreadsheet, or a public
      * share link to a web spreadsheet. `target` is as for `upload`.
      */
-    uploadUrl(url: string, rows: number, target?: { mode: 'into' | 'like'; id: string }) {
+    uploadUrl(url: string, rows: number, target?: { mode: 'into' | 'like' | 'schema'; id: string }) {
       return call<UploadResponse>(() => http.post('/datasets/upload', { url }, { timeout: 150_000, params: target ? { rows, [target.mode]: target.id } : { rows } }))
     },
 
@@ -99,6 +99,24 @@ export function createApi(baseURL: string) {
       return call<ConfigureResponse>(() =>
         http.patch(`/datasets/${encodeURIComponent(datasetId)}/configure`, doc, { params: dryRun ? { dry_run: true, rows } : { rows }, signal }),
       )
+    },
+
+    /** The account's schemas, the most recently changed first. */
+    schemas: (params: { page?: number; limit?: number }) => call<SchemaList>(() => http.get('/schemas', { params })),
+
+    /** Puts a dataset under a schema that already exists and reads its worksheet with that schema's settings. */
+    applySchema(datasetId: string, schema: string, rows: number) {
+      return call<ConfigureResponse>(() => http.patch(`/datasets/${encodeURIComponent(datasetId)}/schema`, { schema }, { params: { rows }, timeout: 120_000 }))
+    },
+
+    /** Names or describes a schema; an empty description clears it. */
+    updateSchema(schemaId: string, body: { name?: string; description?: string }) {
+      return call<{ schema: SchemaSummary }>(() => http.patch(`/schemas/${encodeURIComponent(schemaId)}`, body))
+    },
+
+    /** Removes a schema nothing uses any more. */
+    deleteSchema(schemaId: string) {
+      return call<{ deleted: string }>(() => http.delete(`/schemas/${encodeURIComponent(schemaId)}`))
     },
 
     /** Removes a dataset and its rows for good. */

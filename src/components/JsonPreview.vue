@@ -4,27 +4,35 @@ import { JsonViewer } from 'vue3-json-viewer'
 import { useTheme } from '../lib/theme'
 import { usePreferencesStore } from '../stores/preferences'
 import { useWorkspaceStore } from '../stores/workspace'
+import MappingOverview from './MappingOverview.vue'
+import SchemaIdentity from './SchemaIdentity.vue'
+import SchemaOverview from './SchemaOverview.vue'
 
 /**
- * The output as JSON, fetched again a moment after any setting changes: the first rows as
- * they will be served, the mapping document that produces them, and the schema of a row.
+ * The output, in place of the worksheet: the first rows as they will be served, or the
+ * schema of a row together with the mapping that produces it. Rows are JSON; the schema
+ * and the mapping are laid out to be read as one, with the JSON of each a switch away.
  */
+const props = defineProps<{ tab: 'rows' | 'schema' }>()
 const store = useWorkspaceStore()
 const prefs = usePreferencesStore()
 const { theme } = useTheme()
 const sheet = computed(() => store.sheet!)
 
-const tab = ref<'rows' | 'mapping' | 'schema'>('rows')
-const TABS = [
-  { value: 'rows', label: 'Rows', icon: 'code-json' },
-  { value: 'mapping', label: 'Mapping', icon: 'tune-variant' },
-  { value: 'schema', label: 'Schema', icon: 'file-tree-outline' },
-] as const
+/** How the schema is shown: laid out with the mapping behind it, or either of the two documents as JSON. */
+type Form = 'overview' | 'schema' | 'mapping'
+const form = ref<Form>('overview')
+const FORMS: { id: Form; label: string; icon: string }[] = [
+  { id: 'overview', label: 'Overview', icon: 'table' },
+  { id: 'schema', label: 'JSON Schema', icon: 'code-json' },
+  { id: 'mapping', label: 'Mapping JSON', icon: 'tune-variant' },
+]
+const raw = computed(() => props.tab === 'rows' || form.value !== 'overview')
 
+const doc = computed(() => store.compiled?.doc ?? {})
 const shown = computed<unknown>(() => {
-  if (tab.value === 'mapping') return store.compiled?.doc ?? {}
-  if (tab.value === 'schema') return sheet.value.definition ?? {}
-  return sheet.value.rows
+  if (props.tab === 'rows') return sheet.value.rows
+  return form.value === 'mapping' ? doc.value : (sheet.value.definition ?? {})
 })
 /**
  * The viewer is drawn afresh for each new value: patched in place, it can show an
@@ -33,61 +41,44 @@ const shown = computed<unknown>(() => {
 const version = ref(0)
 watch(shown, () => (version.value += 1))
 
-/** Problems that belong to no one column: those are listed here, the rest in the column's editor too. */
-const problems = computed(() => sheet.value.problems)
 /** Whether the rows on show were made from other settings than the current ones. */
-const behind = computed(() => store.stale || problems.value.length > 0 || !!sheet.value.previewError)
+const behind = computed(() => store.stale || sheet.value.problems.length > 0 || !!sheet.value.previewError)
 
-const status = computed(() => {
-  if (sheet.value.loading) return { text: 'Updating…', icon: 'loading mdi-spin', kind: 'is-loading' }
-  if (sheet.value.previewError) return { text: 'Could not update', icon: 'alert-circle-outline', kind: 'is-error' }
-  if (problems.value.length) return { text: `${problems.value.length === 1 ? 'A setting needs' : `${problems.value.length} settings need`} attention`, icon: 'alert-circle-outline', kind: 'is-error' }
-  if (store.stale) return { text: prefs.autoPreview ? 'Settings changed…' : 'Settings changed', icon: 'pencil-outline', kind: 'is-stale' }
-  return { text: 'Up to date', icon: 'check', kind: 'is-fresh' }
-})
-
-function where(problem: { path: string; column?: string }): string {
-  if (problem.column) return problem.column
-  return problem.path.replace(/^column:/, '') || 'mapping'
+const CAPTIONS: Record<Form, string> = {
+  overview: 'One row of the output and how it is made: its properties, the columns they come from, and how the endpoint can query each.',
+  schema: 'One row of the output, as the JSON Schema stored with the published version.',
+  mapping: 'The mapping sent to the API: only what differs from the defaults.',
 }
 </script>
 
 <template>
-  <section class="json-preview" aria-label="JSON preview">
+  <section class="json-preview" :aria-label="tab === 'rows' ? 'Rows as JSON' : 'Schema'">
     <header class="json-preview-header">
-      <div class="json-preview-tabs tabs is-small is-toggle" role="tablist">
+      <p v-if="tab === 'rows'" class="json-preview-caption">
+        <template v-if="behind && sheet.rows.length">The rows below are from the last settings that worked.</template>
+        <template v-else>The first {{ sheet.rows.length }} {{ sheet.rows.length === 1 ? 'row' : 'rows' }} as the endpoint will serve them.</template>
+      </p>
+      <p v-else class="json-preview-caption">{{ CAPTIONS[form] }}</p>
+
+      <div v-if="tab === 'schema'" class="json-preview-forms tabs is-small is-toggle" role="tablist" aria-label="Shown as">
         <ul>
-          <li v-for="t in TABS" :key="t.value" :class="{ 'is-active': tab === t.value }">
-            <a role="tab" :aria-selected="tab === t.value" @click="tab = t.value">
-              <span class="icon is-small"><i class="mdi" :class="`mdi-${t.icon}`" /></span><span>{{ t.label }}</span>
+          <li v-for="f in FORMS" :key="f.id" :class="{ 'is-active': form === f.id }">
+            <a role="tab" :aria-selected="form === f.id" tabindex="0" @click="form = f.id" @keydown.enter.prevent="form = f.id">
+              <span class="icon is-small"><i class="mdi" :class="`mdi-${f.icon}`" /></span><span>{{ f.label }}</span>
             </a>
           </li>
         </ul>
       </div>
-      <span class="json-preview-status" :class="status.kind" role="status">
-        <span class="icon is-small"><i class="mdi" :class="`mdi-${status.icon}`" /></span>{{ status.text }}
-      </span>
-      <b-button v-if="store.stale && !prefs.autoPreview" class="json-preview-refresh" size="is-small" type="is-primary" icon-left="refresh" :loading="sheet.loading" @click="store.refreshPreview(sheet)">
-        Update
-      </b-button>
     </header>
 
-    <b-notification v-if="sheet.previewError" class="json-preview-error" type="is-danger" :closable="false" role="alert">{{ sheet.previewError }}</b-notification>
-    <ul v-if="problems.length" class="json-preview-problems" role="alert">
-      <li v-for="(p, i) in problems" :key="i">
-        <a v-if="p.column" role="button" @click="store.editColumn(p.column)">{{ where(p) }}</a><strong v-else>{{ where(p) }}</strong>: {{ p.message }}
-      </li>
-    </ul>
-
-    <p v-if="tab === 'rows'" class="json-preview-caption">
-      <template v-if="behind && sheet.rows.length">The rows below are from the last settings that worked.</template>
-      <template v-else>The first {{ sheet.rows.length }} {{ sheet.rows.length === 1 ? 'row' : 'rows' }} as the endpoint will serve them.</template>
-    </p>
-    <p v-else-if="tab === 'mapping'" class="json-preview-caption">The mapping document sent to the API: only what differs from the defaults.</p>
-    <p v-else class="json-preview-caption">JSON Schema of one row, as stored with the published version.</p>
-
-    <div class="json-preview-body" :class="{ 'is-behind': behind && tab === 'rows' }">
-      <JsonViewer :key="version" :value="shown" :expand-depth="tab === 'rows' ? prefs.jsonDepth : 6" :theme="theme" copyable expanded />
+    <div class="json-preview-body" :class="{ 'is-behind': behind && (tab === 'rows' || form !== 'mapping'), 'is-laid-out': !raw }">
+      <JsonViewer v-if="raw" :key="version" :value="shown" :expand-depth="tab === 'rows' ? prefs.jsonDepth : 6" :theme="theme" copyable expanded />
+      <template v-else>
+        <SchemaIdentity v-if="sheet.schema" :schema="sheet.schema" />
+        <MappingOverview :doc="doc" part="terms" />
+        <SchemaOverview :definition="sheet.definition" :field-spec="sheet.fieldSpec" :doc="doc" />
+        <MappingOverview :doc="doc" part="patterns" />
+      </template>
     </div>
   </section>
 </template>

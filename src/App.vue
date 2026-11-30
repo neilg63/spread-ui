@@ -41,6 +41,7 @@ onMounted(async () => {
     <div class="app-navbar-links">
       <RouterLink class="app-navbar-link" to="/"><span class="icon"><i class="mdi mdi-file-upload-outline" /></span><span>Convert</span></RouterLink>
       <RouterLink v-if="signedIn" class="app-navbar-link" to="/datasets"><span class="icon"><i class="mdi mdi-database-outline" /></span><span>Datasets</span></RouterLink>
+      <RouterLink v-if="signedIn" class="app-navbar-link" to="/schemas"><span class="icon"><i class="mdi mdi-file-tree-outline" /></span><span>Schemas</span></RouterLink>
       <RouterLink class="app-navbar-link" to="/settings"><span class="icon"><i class="mdi mdi-cog-outline" /></span><span>Settings</span></RouterLink>
       <a v-for="link in signIn" :key="link.provider" class="app-navbar-link app-sign-in" :href="link.href" :aria-label="`Sign in with ${link.name}`">
         <span class="icon"><i class="mdi" :class="link.icon" /></span><span>Sign in{{ signIn.length > 1 ? ` with ${link.name}` : '' }}</span>

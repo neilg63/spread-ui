@@ -75,10 +75,14 @@ function startAgain() {
 <template>
   <div class="upload-panel">
     <div v-if="store.target" class="upload-target">
-      <span class="icon"><i class="mdi" :class="store.target.mode === 'into' ? 'mdi-database-plus-outline' : 'mdi-content-copy'" /></span>
+      <span class="icon"><i class="mdi" :class="store.target.mode === 'into' ? 'mdi-database-plus-outline' : store.target.mode === 'schema' ? 'mdi-file-tree-outline' : 'mdi-content-copy'" /></span>
       <p v-if="store.target.mode === 'into'">
         The next file is <strong>added to {{ store.target.dataset.name }}</strong> ({{ store.target.dataset.num_rows.toLocaleString() }} rows). It is read with that dataset's settings and
         checked against it; nothing is imported until you publish.
+      </p>
+      <p v-else-if="store.target.mode === 'schema'">
+        The next file starts <strong>a new dataset with the schema {{ store.target.schema.name }}</strong>: its {{ store.target.schema.fields.length }}
+        {{ store.target.schema.fields.length === 1 ? 'field' : 'fields' }}, their names and types. The file is checked against it, and you can still change things before publishing.
       </p>
       <p v-else>
         The next file starts <strong>a new dataset with the settings of {{ store.target.dataset.name }}</strong>: its column names, types, groups and filter. You can change them

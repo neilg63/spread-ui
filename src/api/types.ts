@@ -164,11 +164,45 @@ export interface SheetOverview {
   /** How the sheet compares with the dataset it was uploaded into, or whose settings it borrowed. */
   compatibility?: Compatibility
   schema_version?: { id: string; version: number; status: string }
+  /** The schema the sheet's settings are a version of. Absent from an API older than schema names. */
+  schema?: SchemaInfo
 }
 
-/** A worksheet read with another dataset's settings, compared with that dataset's output fields. */
+/** A schema as a dataset names it. */
+export interface SchemaInfo {
+  id: string
+  name: string
+  description: string | null
+  /** False while it still has the name it was given from its collection. */
+  custom: boolean
+}
+
+/** A schema in the account's list: its current version and fields, and what uses it. */
+export interface SchemaSummary extends SchemaInfo {
+  version: { id: string; version: number; status: string } | null
+  versions: number
+  fields: { path: string; type: string; required: boolean }[]
+  primary_key: string[]
+  /** The columns its settings read from, as far as they can be told: a sheet that has them all can use it. */
+  columns?: string[]
+  /** How many datasets were made with a version of it. */
+  datasets: number
+  collections: { id: string; name: string }[]
+  created_at: string
+  updated_at: string
+}
+
+export interface SchemaList {
+  total: number
+  start: number
+  limit: number
+  schemas: SchemaSummary[]
+}
+
+/** A worksheet read with another dataset's settings, or a schema's, compared with its output fields. */
 export interface Compatibility {
-  with: { id: string; name: string }
+  /** `kind` is `schema` when the sheet was read with a schema; absent or `dataset` otherwise. */
+  with: { id: string; name: string; kind?: 'dataset' | 'schema' }
   /** True for an upload into the dataset, whose rows it adds to; false when only its settings were borrowed. */
   joins: boolean
   compatible: boolean
@@ -221,6 +255,7 @@ export interface DatasetSummary {
   /** Who may read the rows: `unlisted` (anyone with the id), `public` or `private`. */
   visibility: 'unlisted' | 'public' | 'private'
   schema_version: { id: string; version: number; status: string }
+  schema?: SchemaInfo
   /** Which import of its collection this is, from 1. */
   series?: number
   primary_key: string[]

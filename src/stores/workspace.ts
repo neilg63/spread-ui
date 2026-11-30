@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiFailure, createApi, isCancelled, toFailure } from '../api/client'
-import type { AccountInfo, ColumnInfo, Compatibility, DatasetSummary, DeleteResponse, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SheetOverview, SkippedSheet, UploadInfo, UploadResponse } from '../api/types'
+import type { AccountInfo, ColumnInfo, Compatibility, DatasetSummary, DeleteResponse, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SchemaInfo, SchemaSummary, SheetOverview, SkippedSheet, UploadInfo, UploadResponse } from '../api/types'
 import { compileDraft, draftFromMapping, syncColumns, type Compiled, type SheetDraft } from '../lib/mapping'
 import { checkFile, DEFAULT_MAX_BYTES } from '../lib/uploadRules'
 import { usePreferencesStore } from './preferences'
@@ -29,6 +29,8 @@ export interface SheetState {
   collection: string
   /** The collection's id: the address that follows its rows through later imports. Absent in a workspace saved before it was kept. */
   collectionId?: string
+  /** The schema its settings are a version of. Absent in a workspace saved before schemas had names. */
+  schema?: SchemaInfo
   /** Whether the mapping came from an earlier upload of the same file and sheet. */
   reusedMapping: boolean
   /** How the sheet compares with the dataset it adds to or borrowed its settings from, if it has one. */
@@ -102,6 +104,7 @@ function sheetFromOverview(overview: SheetOverview, rows: number): SheetState {
     sheetIndex: overview.sheet_index,
     collection: overview.collection?.name ?? '',
     collectionId: overview.collection?.id,
+    schema: overview.schema,
     reusedMapping: !overview.compatibility && (!!overview.collection?.reused_mapping || hasCustomisation(overview.mapping)),
     compatibility: overview.compatibility,
     columns: overview.columns,
@@ -161,9 +164,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const [me, lists] = await Promise.all([api.value.account(), api.value.mappingOptions()])
       account.value = me
       options.value = lists
+      void loadSchemas()
     } catch (err) {
       account.value = null
       accountError.value = toFailure(err, prefs.api).message
+    }
+  }
+
+  /**
+   * The account's schemas, for choosing one to read a worksheet with. Empty for a guest,
+   * who keeps none, and when the list cannot be had: it is a convenience, not a need.
+   */
+  const schemas = ref<SchemaSummary[]>([])
+  async function loadSchemas() {
+    if (!account.value || account.value.account === 'guest') {
+      schemas.value = []
+      return
+    }
+    try {
+      schemas.value = (await api.value.schemas({ limit: 200 })).schemas
+    } catch {
+      schemas.value = []
     }
   }
 
@@ -204,12 +225,85 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    * The dataset the next upload is for: `into` adds the file's rows to it, `like` starts
    * a new dataset from its settings. Set from the datasets list; cleared by the upload.
    */
-  const target = ref<{ mode: 'into' | 'like'; dataset: DatasetSummary } | null>(null)
+  const target = ref<{ mode: 'into' | 'like'; dataset: DatasetSummary } | { mode: 'schema'; schema: SchemaSummary } | null>(null)
 
   /** Clears the workspace for a file that goes with `dataset`. */
   function aimUpload(mode: 'into' | 'like', dataset: DatasetSummary) {
     reset()
     target.value = { mode, dataset }
+  }
+
+  /** Clears the workspace for a file that is read with `schema`, as a new dataset under it. */
+  function aimSchema(schema: SchemaSummary) {
+    reset()
+    target.value = { mode: 'schema', schema }
+  }
+
+  /**
+   * Gives a schema a name, a description or both, on the API, and shows them on every
+   * worksheet open here that is under it. Returns what went wrong, if anything did.
+   */
+  async function saveSchema(schemaId: string, name: string, description: string): Promise<string | null> {
+    try {
+      const { schema } = await api.value.updateSchema(schemaId, { name, description })
+      const info: SchemaInfo = { id: schema.id, name: schema.name, description: schema.description, custom: schema.custom }
+      for (const s of sheets.value) if (s.schema?.id === schemaId) s.schema = info
+      if (target.value?.mode === 'schema' && target.value.schema.id === schemaId) target.value = { mode: 'schema', schema }
+      void loadSchemas()
+      return null
+    } catch (err) {
+      return toFailure(err, prefs.api).message
+    }
+  }
+
+  /**
+   * Puts a worksheet under a schema that already exists: it is read again with that
+   * schema's settings, which replace the ones it had here. Nothing is imported. Returns
+   * what went wrong, if anything did.
+   */
+  async function applySchema(sheetState: SheetState, schemaId: string): Promise<string | null> {
+    cancel(sheetState.datasetId)
+    try {
+      const rows = prefs.previewRows
+      const response = await api.value.applySchema(sheetState.datasetId, schemaId, rows)
+      const fresh = sheetFromOverview(response.preview, rows)
+      fresh.dataset = response.dataset
+      fresh.definition = response.definition
+      fresh.schema = response.dataset.schema ?? fresh.schema
+      fresh.reusedMapping = false
+      const at = sheets.value.findIndex((s) => s.datasetId === sheetState.datasetId)
+      if (at >= 0) sheets.value.splice(at, 1, fresh)
+      void loadSchemas()
+      return null
+    } catch (err) {
+      return toFailure(err, prefs.api).message
+    }
+  }
+
+  /**
+   * Has every other worksheet of the file read with this one's schema, as it stands now:
+   * its settings are saved first, so that they are what the others get. Returns the
+   * worksheets it did not work for, each with why.
+   */
+  async function shareSchema(from: SheetState): Promise<{ sheet: string; problem: string }[]> {
+    const failed: { sheet: string; problem: string }[] = []
+    const label = (s: SheetState) => s.sheet ?? `Sheet ${s.sheetIndex + 1}`
+    const current = compile(from)
+    if (current.problems.length) return [{ sheet: label(from), problem: 'its own settings need attention first' }]
+    try {
+      const saved = await api.value.configure(from.datasetId, current.doc, false, prefs.previewRows)
+      from.dataset = saved.dataset
+      from.schema = saved.dataset.schema ?? from.schema
+    } catch (err) {
+      return [{ sheet: label(from), problem: toFailure(err, prefs.api).message }]
+    }
+    const schemaId = from.schema?.id
+    if (!schemaId) return [{ sheet: label(from), problem: 'this API does not name its schemas' }]
+    for (const other of sheets.value.filter((s) => s.datasetId !== from.datasetId)) {
+      const problem = await applySchema(other, schemaId)
+      if (problem) failed.push({ sheet: label(other), problem })
+    }
+    return failed
   }
 
   /** Checks a file and, if it passes, uploads it and replaces the workspace with its sheets. */
@@ -238,13 +332,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /** Sends a file or a URL the way `send` does and makes what comes back the workspace. */
-  async function take(send: (rows: number, aimed?: { mode: 'into' | 'like'; id: string }) => Promise<UploadResponse>): Promise<boolean> {
+  async function take(send: (rows: number, aimed?: { mode: 'into' | 'like' | 'schema'; id: string }) => Promise<UploadResponse>): Promise<boolean> {
     uploading.value = true
     // no fraction to show until something reports one
     uploadProgress.value = 1
     try {
       const rows = prefs.previewRows
-      const aimed = target.value ? { mode: target.value.mode, id: target.value.dataset.id } : undefined
+      const aimed = !target.value ? undefined : target.value.mode === 'schema' ? { mode: target.value.mode, id: target.value.schema.id } : { mode: target.value.mode, id: target.value.dataset.id }
       const response = await send(rows, aimed)
       cancelAll()
       upload.value = response.upload
@@ -294,7 +388,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       // gone already, by another tab or by its expiry: nothing left to delete
       if (failure.status !== 404) return failure.message
     }
-    if (target.value?.dataset.id === datasetId) target.value = null
+    if (target.value && target.value.mode !== 'schema' && target.value.dataset.id === datasetId) target.value = null
     const at = sheets.value.findIndex((s) => s.datasetId === datasetId)
     if (at >= 0) {
       if (sheets.value.length === 1) reset()
@@ -321,6 +415,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       // its own settings, not ones carried over from an earlier upload of the same sheet
       opened.reusedMapping = false
       opened.dataset = dataset
+      opened.schema = dataset.schema ?? opened.schema
       if (dataset.status === 'imported') {
         // as publishing leaves it, so that the endpoint shows as live and unchanged
         opened.published = {
@@ -438,6 +533,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       target.fieldSpec = response.preview.field_spec
       target.definition = response.definition
       target.dataset = response.dataset
+      target.schema = response.dataset.schema ?? target.schema
       target.problems = []
       target.previewError = null
       target.previewJson = json
@@ -490,6 +586,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     try {
       const configured = await api.value.configure(target.datasetId, current.doc, false, prefs.previewRows)
       target.dataset = configured.dataset
+      target.schema = configured.dataset.schema ?? target.schema
       target.definition = configured.definition
       const imported = await api.value.importRows(target.datasetId, mode)
       target.published = imported
@@ -497,6 +594,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       target.fieldSpec = imported.field_spec
       target.publishedJson = JSON.stringify(current.doc)
       target.problems = []
+      void loadSchemas()
     } catch (err) {
       const failure = toFailure(err, prefs.api)
       target.problems = toProblems(failure, current.fieldSources)
@@ -557,6 +655,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     uploadFromUrl,
     target,
     aimUpload,
+    aimSchema,
+    saveSchema,
+    schemas,
+    loadSchemas,
+    applySchema,
+    shareSchema,
     openDataset,
     deleteDataset,
     reset,
