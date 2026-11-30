@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useDeleteDataset } from '../lib/deleteDataset'
 import { ACCEPT, formatBytes, SHOWN_EXTENSIONS } from '../lib/uploadRules'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -48,6 +49,23 @@ async function fetchAddress() {
   }
 }
 
+const { ask } = useDeleteDataset()
+/** Deletes the dataset of the worksheet on show, on the API; the file's other worksheets stay open. */
+function deleteCurrent() {
+  const sheet = store.sheet
+  if (!sheet) return
+  const others = store.sheets.length - 1
+  const title = sheet.collection || sheet.sheet || store.upload?.filename || 'this dataset'
+  void ask({
+    id: sheet.datasetId,
+    name: store.sheets.length > 1 && sheet.sheet && sheet.sheet !== title ? `${title} (worksheet ${sheet.sheet})` : title,
+    published: !!sheet.published,
+    rows: sheet.published?.num_rows ?? 0,
+    series: sheet.published?.dataset.series ?? sheet.dataset?.series,
+    also: others ? `The file's other ${others === 1 ? 'worksheet stays' : `${others} worksheets stay`} open here.` : undefined,
+  })
+}
+
 function startAgain() {
   store.reset()
   replacing.value = false
@@ -76,6 +94,9 @@ function startAgain() {
       <span class="upload-summary-actions buttons are-small">
         <b-button icon-left="swap-horizontal" @click="replacing = !replacing">{{ replacing ? 'Keep this file' : 'Replace file' }}</b-button>
         <b-button icon-left="close" @click="startAgain">Start again</b-button>
+        <b-tooltip v-if="store.sheet" :label="store.sheet.publishing ? 'It can be deleted once the import has finished' : store.sheets.length > 1 ? 'Delete the dataset of the worksheet on show, on the API, for good' : 'Delete this dataset on the API for good: the upload, its settings and any rows published'" position="is-left" multilined>
+          <b-button class="upload-summary-delete" type="is-danger" outlined icon-left="delete-outline" :disabled="store.sheet.publishing" @click="deleteCurrent">{{ store.sheets.length > 1 ? 'Delete this sheet’s dataset' : 'Delete dataset' }}</b-button>
+        </b-tooltip>
       </span>
     </div>
 

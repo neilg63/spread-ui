@@ -398,6 +398,11 @@
   margin-bottom: 0;
 }
 
+/* the one that cannot be undone stands a little apart from the two that can */
+.upload-summary-actions.buttons .b-tooltip {
+  margin-left: 0.5rem;
+}
+
 .upload-error {
   margin-top: 0.75rem;
 }

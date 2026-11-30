@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toFailure } from '../api/client'
 import type { DatasetSummary } from '../api/types'
+import { useDeleteDataset } from '../lib/deleteDataset'
 import { signInLinks } from '../lib/signIn'
 import { usePreferencesStore } from '../stores/preferences'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -10,7 +11,8 @@ import { useWorkspaceStore } from '../stores/workspace'
 /**
  * The signed-in account's datasets, newest first: what each holds, when it was imported
  * and when it goes, the file it came from, and the address its rows are served from. One
- * whose source file the API still has can be opened again to change its settings. Without an account there
+ * whose source file the API still has can be opened again to change its settings, and any of them can be
+ * deleted. Without an account there
  * is no history to show, only the way to sign in.
  */
 const store = useWorkspaceStore()
@@ -121,6 +123,16 @@ async function edit(dataset: DatasetSummary) {
     return
   }
   void router.push('/')
+}
+
+const { ask } = useDeleteDataset()
+/** Asks, deletes, and fetches the list again: the page may now be one short, or an earlier import current. */
+async function remove(dataset: DatasetSummary) {
+  const published = dataset.status === 'imported' || dataset.status === 'superseded'
+  const gone = await ask({ id: dataset.id, name: dataset.name || dataset.filename || dataset.id, published, rows: dataset.num_rows, series: dataset.collection.current === dataset.id ? dataset.series : 1 })
+  if (!gone) return
+  if (datasets.value.length === 1 && page.value > 1) page.value -= 1
+  else void load()
 }
 
 const copied = ref('')
@@ -234,6 +246,9 @@ const summary = computed(() => {
                 </template>
                 <b-tooltip :label="d.source_available ? 'Open in the converter with its saved settings' : 'The source file has been deleted, so its settings can no longer be changed. Upload it again to make a new version.'" position="is-left" multilined>
                   <b-button size="is-small" icon-left="pencil-outline" :disabled="!d.source_available || d.status === 'importing' || (!!opening && opening !== d.id)" :loading="opening === d.id" @click="edit(d)">Edit settings</b-button>
+                </b-tooltip>
+                <b-tooltip :label="d.status === 'importing' ? 'It can be deleted once the import has finished' : 'Delete this dataset and its rows for good'" position="is-left" multilined>
+                  <b-button class="datasets-delete" size="is-small" type="is-danger" outlined icon-left="delete-outline" :disabled="d.status === 'importing'" :aria-label="`Delete ${d.name || d.filename || d.id}`" @click="remove(d)">Delete</b-button>
                 </b-tooltip>
               </td>
             </tr>

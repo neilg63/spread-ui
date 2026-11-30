@@ -259,6 +259,14 @@ export interface ImportResponse {
   duration_ms: number
 }
 
+/** What DELETE /datasets/{id} took away. */
+export interface DeleteResponse {
+  deleted: string
+  /** `current` is the earlier import the collection serves again, if there was one; `removed` when the collection went too. */
+  collection: { id: string; name: string; current: string | null; removed: boolean }
+  source_removed: boolean
+}
+
 export interface DatasetList {
   total: number
   start: number

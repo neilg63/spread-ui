@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiFailure, createApi, isCancelled, toFailure } from '../api/client'
-import type { AccountInfo, ColumnInfo, Compatibility, DatasetSummary, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SheetOverview, SkippedSheet, UploadInfo, UploadResponse } from '../api/types'
+import type { AccountInfo, ColumnInfo, Compatibility, DatasetSummary, DeleteResponse, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SheetOverview, SkippedSheet, UploadInfo, UploadResponse } from '../api/types'
 import { compileDraft, draftFromMapping, syncColumns, type Compiled, type SheetDraft } from '../lib/mapping'
 import { checkFile, DEFAULT_MAX_BYTES } from '../lib/uploadRules'
 import { usePreferencesStore } from './preferences'
@@ -280,6 +280,33 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /**
+   * Deletes a dataset on the API, rows and all, and drops its worksheet from the
+   * workspace if it is open here; the workspace is cleared when that was its last one.
+   * Returns what the API took away, or what went wrong.
+   */
+  async function deleteDataset(datasetId: string): Promise<DeleteResponse | string> {
+    cancel(datasetId)
+    let outcome: DeleteResponse | null = null
+    try {
+      outcome = await api.value.deleteDataset(datasetId)
+    } catch (err) {
+      const failure = toFailure(err, prefs.api)
+      // gone already, by another tab or by its expiry: nothing left to delete
+      if (failure.status !== 404) return failure.message
+    }
+    if (target.value?.dataset.id === datasetId) target.value = null
+    const at = sheets.value.findIndex((s) => s.datasetId === datasetId)
+    if (at >= 0) {
+      if (sheets.value.length === 1) reset()
+      else {
+        sheets.value.splice(at, 1)
+        selectSheet(Math.min(active.value > at ? active.value - 1 : active.value, sheets.value.length - 1))
+      }
+    }
+    return outcome ?? { deleted: datasetId, collection: { id: '', name: '', current: null, removed: false }, source_removed: false }
+  }
+
+  /**
    * Brings a dataset already on the API back as the file being worked on, with the
    * settings saved for it, so that they can be changed and published again. Only while
    * the API still has the source file. Returns what went wrong, if anything did.
@@ -531,6 +558,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     target,
     aimUpload,
     openDataset,
+    deleteDataset,
     reset,
     selectSheet,
     compiled,

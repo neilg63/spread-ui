@@ -1,5 +1,5 @@
 import axios, { type AxiosProgressEvent } from 'axios'
-import type { AccountInfo, ConfigureResponse, DatasetList, DatasetSummary, SheetOverview, ImportMode, ImportResponse, MappingDoc, MappingError, MappingOptions, UploadResponse } from './types'
+import type { AccountInfo, ConfigureResponse, DatasetList, DatasetSummary, DeleteResponse, SheetOverview, ImportMode, ImportResponse, MappingDoc, MappingError, MappingOptions, UploadResponse } from './types'
 
 /** An API failure: the message to show, plus the mapping problems when the API listed any. */
 export class ApiFailure extends Error {
@@ -99,6 +99,11 @@ export function createApi(baseURL: string) {
       return call<ConfigureResponse>(() =>
         http.patch(`/datasets/${encodeURIComponent(datasetId)}/configure`, doc, { params: dryRun ? { dry_run: true, rows } : { rows }, signal }),
       )
+    },
+
+    /** Removes a dataset and its rows for good. */
+    deleteDataset(datasetId: string) {
+      return call<DeleteResponse>(() => http.delete(`/datasets/${encodeURIComponent(datasetId)}`))
     },
 
     /** Imports every row with the saved mapping. */
