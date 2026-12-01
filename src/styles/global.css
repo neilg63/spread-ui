@@ -1075,6 +1075,18 @@
   margin: 0.5rem 0 0;
 }
 
+.column-editor-joined {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.column-editor-join-switch {
+  display: flex;
+  margin-top: 0.5rem;
+}
+
 .column-editor-split-hint {
   margin-top: 0.3rem;
   font-size: 0.78rem;

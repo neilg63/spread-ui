@@ -268,6 +268,61 @@ export const GROUP_KINDS: { value: GroupKind; label: string; icon: string; blurb
   { value: 'records', label: 'List of objects', icon: 'code-json', blurb: 'Each column becomes an item, labelled by what sets it apart.', example: '"sales": [{ "year": 2024, "amount": 10 }]' },
 ]
 
+/** Other columns whose cells are joined onto a column's own, under its name. */
+export interface JoinDraft {
+  on: boolean
+  /** `text`: the cells with a separator between them. `datetime`: a date and a time of day as one. */
+  mode: 'text' | 'datetime'
+  /** The natural keys of the other columns, in the order their cells follow. */
+  with: string[]
+  separator: string
+  /** Give an empty cell its place, so that its separator stays. */
+  keepEmpty: boolean
+  /** Leave the other columns in the output as fields of their own too. */
+  keepSources: boolean
+}
+
+/** A cell split into parts that each have a name: `1024x800` as `{ width, height }`. */
+export interface PartsDraft {
+  on: boolean
+  /** The names as typed, with spaces or commas between them. */
+  names: string
+  separator: string
+}
+
+export function newJoin(): JoinDraft {
+  return { on: false, mode: 'text', with: [], separator: ' ', keepEmpty: false, keepSources: false }
+}
+
+export function newParts(): PartsDraft {
+  return { on: false, names: '', separator: ',' }
+}
+
+/** The names of a column's parts, as a list. */
+export function partNames(parts: PartsDraft): string[] {
+  return parts.names.split(/[\s,;]+/).filter(Boolean)
+}
+
+/** What goes between joined cells, by name; any other text can be typed. */
+export const JOIN_SEPARATORS: { value: string; label: string }[] = [
+  { value: ' ', label: 'Space' },
+  { value: ', ', label: 'Comma and space' },
+  { value: '-', label: 'Hyphen  -' },
+  { value: '/', label: 'Slash  /' },
+  { value: '', label: 'Nothing' },
+]
+
+/** What parts a cell into named pieces, by name; any other text can be typed. */
+export const PART_SEPARATORS: { value: string; label: string }[] = [
+  { value: ',', label: 'Comma  ,' },
+  { value: ' ', label: 'Space' },
+  { value: 'x', label: 'x' },
+  { value: '-', label: 'Hyphen  -' },
+  { value: '/', label: 'Slash  /' },
+  { value: ';', label: 'Semicolon  ;' },
+  { value: '|', label: 'Bar  |' },
+]
+
 export interface ColumnDraft {
   /** The column's natural key, which the mapping refers to it by. */
   source: string
@@ -296,6 +351,8 @@ export interface ColumnDraft {
   itemId: string
   /** `object` group: this column's key in the object. `records` group: the field its value lands in. */
   leaf: string
+  join: JoinDraft
+  parts: PartsDraft
 }
 
 export function newColumn(source: string): ColumnDraft {
@@ -317,7 +374,22 @@ export function newColumn(source: string): ColumnDraft {
     groupId: '',
     itemId: '',
     leaf: '',
+    join: newJoin(),
+    parts: newParts(),
   }
+}
+
+/**
+ * The columns joined onto another and not kept as fields of their own, each with the
+ * column that takes its cells.
+ */
+export function joinedColumns(draft: SheetDraft): Map<string, ColumnDraft> {
+  const taken = new Map<string, ColumnDraft>()
+  for (const column of draft.columns) {
+    if (column.exclude || !column.join.on || column.join.keepSources) continue
+    for (const other of column.join.with) if (other !== column.source && !taken.has(other)) taken.set(other, column)
+  }
+  return taken
 }
 
 let groupCounter = 0
@@ -392,7 +464,8 @@ export function columnTarget(column: ColumnDraft, groups: GroupDraft[]): string 
  * list, where a row has several of its values or none.
  */
 export function keyPath(column: ColumnDraft, groups: GroupDraft[]): string | null {
-  if (column.exclude || column.rawKey.trim()) return null
+  // named parts make an object of the cell, which cannot identify a row
+  if (column.exclude || column.rawKey.trim() || (column.parts.on && partNames(column.parts).length)) return null
   const target = columnTarget(column, groups)
   return target.includes('[') ? null : target
 }
@@ -438,6 +511,20 @@ export function columnToField(column: ColumnDraft, groups: GroupDraft[]): FieldM
   if (!column.sortable) field.sortable = false
   if (column.searchable) field.searchable = true
   if (column.description.trim()) field.description = column.description.trim()
+  const names = partNames(column.parts)
+  if (column.join.on && column.join.with.length) {
+    const join = column.join
+    field.join = { with: join.mode === 'datetime' ? join.with.slice(0, 1) : [...join.with] }
+    if (join.mode === 'datetime') field.join.mode = 'datetime'
+    else {
+      if (join.separator !== ' ') field.join.separator = join.separator
+      if (join.keepEmpty) field.join.keep_empty = true
+    }
+    if (join.keepSources) field.join.keep_sources = true
+  } else if (column.parts.on && names.length) {
+    field.parts = { names }
+    if (column.parts.separator && column.parts.separator !== ',') field.parts.separator = column.parts.separator
+  }
   return Object.keys(field).length === 1 ? null : field
 }
 
@@ -775,6 +862,11 @@ export function draftFromMapping(doc: MappingDoc, columns: ColumnInfo[]): SheetD
     column.sortable = field.sortable ?? true
     column.searchable = !!field.searchable
     column.description = field.description ?? ''
+    if (field.join) {
+      const others = field.join.with.map((other) => resolveSource(other, columns)?.key).filter((key): key is string => !!key && key !== column.source)
+      column.join = { on: true, mode: field.join.mode ?? 'text', with: others, separator: field.join.separator ?? ' ', keepEmpty: !!field.join.keep_empty, keepSources: !!field.join.keep_sources }
+    }
+    if (field.parts) column.parts = { on: true, names: field.parts.names.join(' '), separator: field.parts.separator ?? ',' }
   }
   // The document's own exclude list (names, or start..end ranges) becomes per-column switches, and its patterns rules.
   for (const entry of doc.exclude ?? []) {
@@ -799,6 +891,8 @@ export function draftFromMapping(doc: MappingDoc, columns: ColumnInfo[]): SheetD
 export function syncColumns(draft: SheetDraft, columns: ColumnInfo[]) {
   const existing = new Map(draft.columns.map((c) => [c.source, c]))
   draft.columns = columns.map((c) => existing.get(c.key) ?? newColumn(c.key))
+  // a join lets go of columns the sheet no longer has
+  for (const column of draft.columns) column.join.with = column.join.with.filter((other) => columns.some((c) => c.key === other))
   draft.groups = draft.groups.filter((group) => draft.columns.some((c) => c.groupId === group.id))
 }
 

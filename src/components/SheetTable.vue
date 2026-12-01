@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ColumnEditor from './ColumnEditor.vue'
-import { addGroup, castLabel, columnTarget, GROUP_KINDS, isCustomised, keyPath, nameField, pathProblem, rulePlacements, setExcluded, type GroupKind } from '../lib/mapping'
+import { addGroup, castLabel, columnTarget, GROUP_KINDS, isCustomised, joinedColumns, keyPath, nameField, pathProblem, rulePlacements, setExcluded, type GroupKind } from '../lib/mapping'
 import { usePreferencesStore } from '../stores/preferences'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -24,8 +24,12 @@ const sizes = computed(() => [...new Set([...store.previewSizes, prefs.previewRo
 /** What pattern rules do with the columns that have no settings of their own. */
 const ruled = computed(() => rulePlacements(sheet.value.draft))
 
+/** The columns whose cells are joined onto another column's, and so are not output on their own. */
+const joined = computed(() => joinedColumns(sheet.value.draft))
+
 const headings = computed(() =>
   sheet.value.columns.map((info) => {
+    const joinedTo = joined.value.get(info.key)
     const draft = sheet.value.draft.columns.find((c) => c.source === info.key)
     const group = draft?.groupId ? sheet.value.draft.groups.find((g) => g.id === draft.groupId) : undefined
     const rule = ruled.value.get(info.key)
@@ -35,6 +39,7 @@ const headings = computed(() =>
       excluded: !!draft?.exclude || !!rule?.exclude,
       byRule: !!rule?.exclude,
       ruled: !!rule && !rule.exclude,
+      joinedTo: joinedTo ? joinedTo.path.trim() || joinedTo.source : '',
       customised: !!draft && isCustomised(draft, sheet.value.draft.groups),
       target: target === info.key ? '' : target,
       type: (draft && castLabel(draft.cast)) || info.type,
@@ -321,6 +326,7 @@ const summary = computed(() => {
               >
                 <span class="sheet-column-name">{{ h.info.key }}</span>
                 <span v-if="h.excluded" class="sheet-column-target">left out</span>
+                <span v-else-if="h.joinedTo" class="sheet-column-target"><span aria-hidden="true">+ </span>joined to {{ h.joinedTo }}</span>
                 <span v-else-if="h.target" class="sheet-column-target"><span aria-hidden="true">→ </span><span class="is-sr-only">output as </span>{{ h.target }}</span>
               </button>
             </th>

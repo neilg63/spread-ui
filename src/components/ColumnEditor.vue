@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import CastFields from './CastFields.vue'
+import SeparatorPicker from './SeparatorPicker.vue'
 import InfoLabel from './InfoLabel.vue'
-import { addGroup, columnPlacement, GROUP_KINDS, guessSeparator, keyPath, LIST_ITEM_FORMATS, LIST_SEPARATORS, nameField, newColumn, pathProblem, rulePlacements, setGroup, setSplit, usesDecimalComma, type GroupKind } from '../lib/mapping'
+import { addGroup, columnPlacement, GROUP_KINDS, guessSeparator, JOIN_SEPARATORS, joinedColumns, keyPath, LIST_ITEM_FORMATS, LIST_SEPARATORS, nameField, newColumn, PART_SEPARATORS, partNames, pathProblem, rulePlacements, setGroup, setSplit, usesDecimalComma, type GroupKind } from '../lib/mapping'
 import { DATE_MODES } from '../lib/mapping'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -210,6 +211,112 @@ const splitExample = computed(() => {
   return ''
 })
 
+// ---- Joining other columns, and splitting into named parts ----
+
+/** The column this one's cells are joined onto, if it is not output on its own. */
+const joinedTo = computed(() => joinedColumns(draft.value).get(store.selectedColumn))
+/** How the column that takes this one's cells is named in the output. */
+const joinedToName = computed(() => joinedTo.value?.path.trim() || joinedTo.value?.source || '')
+
+const joining = computed({
+  get: () => !!column.value?.join.on,
+  set: (on: boolean) => {
+    if (!column.value) return
+    column.value.join.on = on
+    if (on) {
+      // one or the other: a joined value is not split again
+      column.value.parts.on = false
+      if (column.value.cast.kind === 'list') setSplit(column.value.cast, false)
+    }
+  },
+})
+/** The columns that can still be joined to this one: the others, not left out and not joined already. */
+const joinable = computed(() => {
+  const taken = joinedColumns(draft.value)
+  return sheet.value.columns.filter((c) => {
+    if (c.key === column.value?.source || column.value?.join.with.includes(c.key)) return false
+    const other = draft.value.columns.find((d) => d.source === c.key)
+    return !other?.exclude && !taken.has(c.key) && !other?.join.on
+  })
+})
+/** The select that adds a column to the join goes back to its prompt once it has. */
+const joinPick = ref('')
+function addJoined(key: string) {
+  if (key && column.value && !column.value.join.with.includes(key)) column.value.join.with.push(key)
+  nextTick(() => (joinPick.value = ''))
+}
+function removeJoined(key: string) {
+  if (column.value) column.value.join.with = column.value.join.with.filter((k) => k !== key)
+}
+/** The one other column of a date and time join. */
+const joinPartner = computed({
+  get: () => column.value?.join.with[0] ?? '',
+  set: (key: string) => {
+    if (column.value) column.value.join.with = key ? [key] : []
+  },
+})
+function setJoinMode(mode: 'text' | 'datetime') {
+  if (!column.value) return
+  column.value.join.mode = mode
+  if (mode === 'datetime') column.value.join.with = column.value.join.with.slice(0, 1)
+}
+
+/** A row's own cells joined as the settings say, before the preview catches up. */
+const joinExample = computed(() => {
+  const join = column.value?.join
+  if (!join?.on || !join.with.length || !column.value) return ''
+  const row = sheet.value.sourceRows[0]
+  if (!row) return ''
+  const cells = [column.value.source, ...join.with].map((key) => (row[key] === null || row[key] === undefined ? '' : String(row[key])))
+  // what the API made of the row, once the preview has caught up
+  const made = sheet.value.rows[0]?.[column.value.path.trim() || column.value.source]
+  if (join.mode === 'datetime') return `${cells.map((c) => JSON.stringify(c)).join(' + ')} → ${typeof made === 'string' && /^\d{4}-\d\d-\d\d/.test(made) ? JSON.stringify(made) : 'one date and time'}`
+  const kept = join.keepEmpty ? cells : cells.filter((c) => c.trim())
+  return `${cells.map((c) => JSON.stringify(c)).join(' + ')} → ${JSON.stringify(kept.join(join.separator))}`
+})
+
+const namingParts = computed({
+  get: () => !!column.value?.parts.on,
+  set: (on: boolean) => {
+    if (!column.value) return
+    column.value.parts.on = on
+    if (on) {
+      column.value.join.on = false
+      if (column.value.cast.kind === 'list') setSplit(column.value.cast, false)
+      // a separator the cells already use, and names to start from
+      const samples = (info.value?.samples ?? []).filter((s): s is string => typeof s === 'string')
+      const found = PART_SEPARATORS.map((s) => s.value).find((s) => s !== ' ' && s !== ',' && samples.some((t) => t.includes(s)))
+      if (!column.value.parts.names.trim()) column.value.parts.separator = found ?? (samples.some((t) => t.includes(',')) ? ',' : samples.some((t) => t.trim().includes(' ')) ? ' ' : ',')
+    }
+  },
+})
+const partsProblem = computed(() => {
+  if (!column.value?.parts.on) return null
+  const names = partNames(column.value.parts)
+  if (!names.length) return 'Name the parts in order, with spaces between: width height'
+  const bad = names.find((name) => !/^[A-Za-z0-9_]+$/.test(name))
+  if (bad) return `"${bad}" must use only letters, digits and underscores.`
+  const twice = names.find((name, i) => names.indexOf(name) !== i)
+  return twice ? `"${twice}" is used twice.` : null
+})
+/** A cell of this column and the object its parts make, before the preview catches up. */
+const partsExample = computed(() => {
+  const parts = column.value?.parts
+  const names = parts ? partNames(parts) : []
+  const sample = (info.value?.samples ?? []).find((s): s is string => typeof s === 'string' && !!s.trim())
+  if (!parts?.on || !names.length || !sample || !parts.separator) return ''
+  // the object the API made of a cell, once the preview has caught up: its parts are read as the type chosen
+  const source = column.value?.source ?? ''
+  for (const [i, row] of sheet.value.sourceRows.entries()) {
+    const made = sheet.value.rows[i]?.[column.value?.path.trim() || source]
+    if (typeof row[source] === 'string' && made && typeof made === 'object' && !Array.isArray(made) && names.every((name) => name in made)) return `${JSON.stringify(row[source])} → ${JSON.stringify(made)}`
+  }
+  const pieces = sample.split(parts.separator)
+  const last = pieces.slice(names.length - 1).join(parts.separator)
+  const made = names.map((name, i) => `"${name}": ${JSON.stringify(i === names.length - 1 ? last : (pieces[i] ?? null))}`)
+  return `${JSON.stringify(sample)} → { ${made.join(', ')} }`
+})
+
 function step(by: number) {
   const next = sheet.value.columns[position.value + by]
   if (next) store.selectedColumn = next.key
@@ -286,6 +393,14 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
       </div>
 
 
+      <div v-if="joinedTo" class="column-editor-rule">
+        <span class="icon is-small"><i class="mdi mdi-link-variant" /></span>
+        <p>
+          Joined onto <code>{{ joinedToName }}</code>, so it is not output on its own. Its settings below take effect once it is no longer joined, or is kept as well.
+        </p>
+        <b-button size="is-small" icon-left="arrow-right" @click="store.selectedColumn = joinedTo.source">Edit join</b-button>
+      </div>
+
       <!-- Whether the column is output at all, whether a row without a value has it, and whether it identifies the row. -->
       <div class="column-editor-switches">
         <b-switch :model-value="!column.exclude" size="is-small" @update:model-value="column.exclude = !$event">
@@ -320,7 +435,7 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
         <p v-else-if="group && group.kind !== 'object'" class="column-editor-note">Its value is added to the list <code>{{ group.path }}</code>.</p>
 
         <div class="column-editor-split" :class="{ 'is-on': split }">
-          <b-switch v-model="split" size="is-small"><InfoLabel text="Split each cell into a list" :info="splitNote" /></b-switch>
+          <b-switch v-model="split" size="is-small" :disabled="joining || namingParts"><InfoLabel text="Split each cell into a list" :info="splitNote" /></b-switch>
           <template v-if="split">
             <b-field class="column-editor-split-options" grouped>
               <b-field label="Split on">
@@ -342,9 +457,73 @@ const KEY_EXAMPLE = '{"type":"array","container":"sales","identifier":2024,"key_
           </template>
         </div>
 
+        <div class="column-editor-split" :class="{ 'is-on': joining }">
+          <b-switch v-model="joining" size="is-small" :disabled="split || !!joinedTo">
+            <InfoLabel text="Join other columns to this one" info="For a name in several columns, or a date in one and its time in another. The value is output under this column's name." />
+          </b-switch>
+          <template v-if="joining">
+            <b-field class="column-editor-split-options" label="Join as">
+              <b-select :model-value="column.join.mode" size="is-small" expanded @update:model-value="setJoinMode($event)">
+                <option value="text">Text, one cell after another</option>
+                <option value="datetime">A date and a time, as one date and time</option>
+              </b-select>
+            </b-field>
+            <b-field v-if="column.join.mode === 'datetime'">
+              <template #label><InfoLabel text="The other column" info="Either column may hold the date. Times are read as typed: 17:45, 5:45 PM, 3pm, 11.47. A date with no time is midnight." /></template>
+              <b-select v-model="joinPartner" size="is-small" expanded>
+                <option value="">Choose a column…</option>
+                <option v-if="joinPartner" :value="joinPartner">{{ joinPartner }}</option>
+                <option v-for="c in joinable" :key="c.key" :value="c.key">{{ c.key }}</option>
+              </b-select>
+            </b-field>
+            <template v-else>
+              <b-field>
+                <template #label><InfoLabel text="Then these columns, in order" info="Their cells follow this column's own." /></template>
+                <div class="column-editor-joined">
+                  <span v-for="key in column.join.with" :key="key" class="tag is-light">
+                    {{ key }}
+                    <button type="button" class="delete is-small" :aria-label="`Stop joining ${key}`" @click="removeJoined(key)" />
+                  </span>
+                  <b-select v-model="joinPick" size="is-small" aria-label="Add a column to the join" @update:model-value="addJoined($event)">
+                    <option value="">Add a column…</option>
+                    <option v-for="c in joinable" :key="c.key" :value="c.key">{{ c.key }}</option>
+                  </b-select>
+                </div>
+              </b-field>
+              <b-field class="column-editor-split-options" grouped>
+                <SeparatorPicker v-model="column.join.separator" :options="JOIN_SEPARATORS" label="Put between them" :reset-key="store.selectedColumn" />
+              </b-field>
+              <b-switch v-model="column.join.keepEmpty" class="column-editor-join-switch" size="is-small">
+                <InfoLabel text="Keep the place of empty cells" info="Otherwise an empty cell is passed over, so that Ada and Lovelace with nothing between them are Ada Lovelace." />
+              </b-switch>
+            </template>
+            <b-switch v-model="column.join.keepSources" class="column-editor-join-switch" size="is-small">
+              <InfoLabel text="Output the other columns too" info="Otherwise they are only part of the joined value." />
+            </b-switch>
+            <p v-if="joinExample" class="column-editor-split-hint">{{ joinExample }}</p>
+          </template>
+        </div>
+
+        <div class="column-editor-split" :class="{ 'is-on': namingParts }">
+          <b-switch v-model="namingParts" size="is-small" :disabled="split || joining">
+            <InfoLabel text="Split each cell into named parts" info="For cells that hold a fixed set of values, such as 1024x800 as a width and a height. The parts become an object under this column's name." />
+          </b-switch>
+          <template v-if="namingParts">
+            <b-field class="column-editor-split-options" :type="partsProblem ? 'is-danger' : undefined" :message="partsProblem ?? undefined">
+              <template #label><InfoLabel text="Names of the parts" info="In order, with spaces between. The last name takes whatever is left of the cell." /></template>
+              <b-input v-model="column.parts.names" size="is-small" placeholder="width height" spellcheck="false" />
+            </b-field>
+            <b-field class="column-editor-split-options" grouped>
+              <SeparatorPicker v-model="column.parts.separator" :options="PART_SEPARATORS" label="Split on" :reset-key="store.selectedColumn" />
+            </b-field>
+            <p v-if="partsExample" class="column-editor-split-hint">{{ partsExample }}</p>
+            <p class="column-editor-split-hint">Each part is read as chosen below.</p>
+          </template>
+        </div>
+
         <CastFields v-if="!split" :cast="column.cast" without-list />
 
-        <b-field v-if="column.cast.kind === 'auto' && (holdsDates || column.datetime)" >
+        <b-field v-if="column.cast.kind === 'auto' && (holdsDates || column.datetime || (joining && column.join.mode === 'datetime'))" >
           <template #label><InfoLabel text="Date and time cells" info="Applies to cells the spreadsheet stores as real dates." /></template>
           <b-select v-model="column.datetime" size="is-small" expanded>
             <option value="">As the sheet's setting</option>

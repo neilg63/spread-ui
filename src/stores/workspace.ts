@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiFailure, createApi, isCancelled, toFailure } from '../api/client'
 import type { AccountInfo, ColumnInfo, Compatibility, DatasetSummary, DeleteResponse, FieldSpec, ImportMode, ImportResponse, MappingDoc, MappingOptions, PatternSuggestion, Row, SchemaInfo, SchemaSummary, SheetOverview, SkippedSheet, UploadInfo, UploadResponse } from '../api/types'
-import { compileDraft, draftFromMapping, syncColumns, type Compiled, type SheetDraft } from '../lib/mapping'
+import { compileDraft, draftFromMapping, newJoin, newParts, syncColumns, type Compiled, type SheetDraft } from '../lib/mapping'
 import { checkFile, DEFAULT_MAX_BYTES } from '../lib/uploadRules'
 import { usePreferencesStore } from './preferences'
 
@@ -78,7 +78,15 @@ function loadFromStorage(apiBase: string): Persisted | null {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as Persisted | null
     // Datasets belong to the API they were uploaded to.
-    return saved && saved.apiBase === apiBase && Array.isArray(saved.sheets) && saved.upload ? saved : null
+    if (!(saved && saved.apiBase === apiBase && Array.isArray(saved.sheets) && saved.upload)) return null
+    // A draft kept by an earlier version has no join or parts settings yet.
+    for (const sheet of saved.sheets) {
+      for (const column of sheet.draft?.columns ?? []) {
+        column.join ??= newJoin()
+        column.parts ??= newParts()
+      }
+    }
+    return saved
   } catch {
     return null
   }

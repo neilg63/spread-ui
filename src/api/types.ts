@@ -32,6 +32,24 @@ export type KeySegment =
   | { type: 'inner_object'; identifier: string | number; field: string; next: KeySegment }
   | { type: 'plain_array'; container: string }
 
+/** Other columns joined onto a field: as text, or a date and a time as one datetime. */
+export interface FieldJoin {
+  /** The other columns, in the order their cells follow the field's own. */
+  with: string[]
+  mode?: 'text' | 'datetime'
+  /** What goes between the cells of a text join; a space unless given. */
+  separator?: string
+  keep_empty?: boolean
+  keep_sources?: boolean
+}
+
+/** A cell split into named parts: `1024x800` as `{ width, height }`. */
+export interface FieldParts {
+  names: string[]
+  /** What parts the cell; a comma unless given. */
+  separator?: string
+}
+
 export interface FieldMapping {
   source: string
   path?: string
@@ -50,6 +68,8 @@ export interface FieldMapping {
   sortable?: boolean
   searchable?: boolean
   exclude?: boolean
+  join?: FieldJoin
+  parts?: FieldParts
 }
 
 export interface PatternMapping {
